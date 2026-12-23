@@ -1,0 +1,133 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module SwitchArbiter #(
+    param IN_N : u32 = 1,
+    param OUT_N: u32 = 1,
+    param VW   : u32 = 1,
+) (
+    i_clk     : input  clock              ,
+    i_rst     : input  reset              ,
+    in_ready  : output logic       [IN_N] ,
+    in_valid  : input  logic       [IN_N] ,
+    in_vc_sel : input  logic<VW>   [IN_N] ,
+    in_tail   : input  logic       [IN_N] ,
+    out_ready : input  logic       [OUT_N],
+    out_valid : output logic       [OUT_N],
+    out_vc_sel: output logic<VW>   [OUT_N],
+    out_tail  : output logic       [OUT_N],
+    chosen_oh : output logic<IN_N> [OUT_N],
+) {
+    var lock     : logic<IN_N> [OUT_N];
+    var lock_next: logic<IN_N> [OUT_N];
+    var mask     : logic<IN_N>        ;
+    var mask_next: logic<IN_N>        ;
+
+    var valids    : logic<IN_N>            ;
+    var tails     : logic<IN_N>            ;
+    var lock_or   : logic<IN_N>            ;
+    var unassigned: logic<IN_N>            ;
+    var full      : logic<2 * IN_N>        ;
+    var full_oh   : logic<2 * IN_N>        ;
+    var sel       : logic<IN_N>            ;
+    var choices   : logic<IN_N>     [OUT_N];
+    var chosens   : logic<IN_N>            ;
+    var in_valids : logic<IN_N>            ;
+    var chosen    : logic<IN_N>            ;
+    var fill      : logic<IN_N>            ;
+
+    always_comb {
+        lock_or = 0;
+        for i in 0..OUT_N {
+            lock_or |= lock[i];
+        }
+        for j in 0..IN_N {
+            valids[j] = in_valid[j];
+            tails[j]  = in_tail[j];
+        }
+        unassigned = valids & ~lock_or;
+        full       = {unassigned, unassigned & ~mask};
+        full_oh    = full & (~full + 1);
+        sel        = 0;
+        choices[0] = full_oh[IN_N - 1:0] | (full_oh >> IN_N);
+        for i in 1..OUT_N {
+            sel        = unassigned & ~choices[i - 1];
+            choices[i] = sel & (~sel + 1);
+        }
+
+        for j in 0..IN_N {
+            in_ready[j] = 0;
+        }
+        chosens = 0;
+        for i in 0..OUT_N {
+            in_valids     = valids & ~chosens;
+            chosen        = if |(in_valids & lock[i] & ~chosens) ? lock[i] : choices[i];
+            chosen_oh[i]  = chosen;
+            out_valid[i]  = |(in_valids & chosen);
+            out_vc_sel[i] = 0;
+            out_tail[i]   = 0;
+            for j in 0..IN_N {
+                if IN_N == 1 || chosen[j] {
+                    out_vc_sel[i] |= in_vc_sel[j];
+                    out_tail[i]   |= in_tail[j];
+                }
+                if chosen[j] && out_ready[i] {
+                    in_ready[j] = 1;
+                }
+            }
+            chosens      = chosens | chosen;
+            lock_next[i] = if out_valid[i] && out_ready[i] ? chosen & ~tails : lock[i];
+        }
+
+        fill = 0;
+        for k in 0..IN_N {
+            fill |= chosen_oh[0] >> k;
+        }
+        if out_valid[0] && out_ready[0] {
+            mask_next = fill;
+        } else {
+            mask_next = if ~mask == 0 ? 0 : (mask << 1) | 1;
+        }
+    }
+
+    always_ff (i_clk, i_rst) {
+        if_reset {
+            mask = 0;
+            for i in 0..OUT_N {
+                lock[i] = 0;
+            }
+        } else {
+            mask = mask_next;
+            for i in 0..OUT_N {
+                lock[i] = lock_next[i];
+            }
+        }
+    }
+}

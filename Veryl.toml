@@ -1,0 +1,15 @@
+[project]
+name    = "constellation"
+version = "0.1.0"
+license = "BSD-3-Clause AND Apache-2.0"
+
+[build]
+clock_type          = "posedge"
+reset_type          = "sync_high"
+filelist_type       = "absolute"
+omit_project_prefix = true
+sources             = ["src"]
+target              = {type = "directory", path = "target"}
+
+[format]
+indent_width = 4

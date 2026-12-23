@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: Apache-2.0
+// Ported to Veryl from chisel3 src/main/scala/chisel3/util/Decoupled.scala (class Queue) at v3.5.6.
+module Queue #(
+    param WIDTH  : u32 = 1,
+    param ENTRIES: u32 = 1,
+    param PIPE   : bit = 0,
+    param FLOW   : bit = 0,
+) (
+    i_clk    : input  clock                     ,
+    i_rst    : input  reset                     ,
+    enq_ready: output logic                     ,
+    enq_valid: input  logic                     ,
+    enq_bits : input  logic<WIDTH>              ,
+    deq_ready: input  logic                     ,
+    deq_valid: output logic                     ,
+    deq_bits : output logic<WIDTH>              ,
+    count    : output logic<$clog2(ENTRIES + 1)>,
+) {
+    const PW     : u32 = if ENTRIES >: 1 ? $clog2(ENTRIES) : 1;
+    const CW     : u32 = $clog2(ENTRIES + 1);
+    const IS_POW2: bit = (ENTRIES & (ENTRIES - 1)) == 0;
+
+    var ram       : logic<WIDTH> [ENTRIES];
+    var enq_ptr   : logic<PW>             ;
+    var deq_ptr   : logic<PW>             ;
+    var maybe_full: logic                 ;
+
+    var ptr_match: logic    ;
+    var empty    : logic    ;
+    var full     : logic    ;
+    var do_enq   : logic    ;
+    var do_deq   : logic    ;
+    var ptr_diff : logic<PW>;
+
+    function wrap_inc (
+        v: input logic<PW>,
+    ) -> logic<PW> {
+        if ENTRIES == 1 {
+            return 0;
+        } else if IS_POW2 {
+            return v + 1;
+        } else {
+            return if v == ENTRIES - 1 ? 0 : v + 1;
+        }
+    }
+
+    always_comb {
+        ptr_match = enq_ptr == deq_ptr;
+        empty     = ptr_match && !maybe_full;
+        full      = ptr_match && maybe_full;
+        enq_ready = !full;
+        if PIPE && deq_ready {
+            enq_ready = 1;
+        }
+        deq_valid = !empty;
+        deq_bits  = ram[deq_ptr];
+        do_enq    = enq_ready && enq_valid;
+        if FLOW {
+            if enq_valid {
+                deq_valid = 1;
+            }
+        }
+        do_deq = deq_ready && deq_valid;
+        if FLOW && empty {
+            deq_bits = enq_bits;
+            do_deq   = 0;
+            if deq_ready {
+                do_enq = 0;
+            }
+        }
+        ptr_diff = enq_ptr - deq_ptr;
+        if ENTRIES == 1 {
+            count = if maybe_full && ptr_match ? 1 : 0;
+        } else if IS_POW2 {
+            count = (if maybe_full && ptr_match ? ENTRIES : 0) | ptr_diff;
+        } else if ptr_match {
+            count = if maybe_full ? ENTRIES : 0;
+        } else if deq_ptr >: enq_ptr {
+            count = ENTRIES + ptr_diff;
+        } else {
+            count = ptr_diff;
+        }
+    }
+
+    always_ff (i_clk, i_rst) {
+        if_reset {
+            enq_ptr    = 0;
+            deq_ptr    = 0;
+            maybe_full = 0;
+        } else {
+            if do_enq {
+                enq_ptr = wrap_inc(enq_ptr);
+            }
+            if do_deq {
+                deq_ptr = wrap_inc(deq_ptr);
+            }
+            if do_enq != do_deq {
+                maybe_full = do_enq;
+            }
+        }
+    }
+
+    always_ff (i_clk) {
+        if do_enq {
+            ram[enq_ptr] = enq_bits;
+        }
+    }
+}

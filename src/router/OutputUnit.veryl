@@ -1,0 +1,110 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module OutputUnit #(
+    param NVC        : u32         = 1                ,
+    param SRC_SPEEDUP: u32         = 1                ,
+    param VC_BUF     : bit<NVC, 8> = {8'd1 repeat NVC},
+    param VC_TRAV    : bit<NVC>    = '1               ,
+    param PAYLOAD_W  : u32         = 64               ,
+    param VC_BITS    : u32         = 1                ,
+    param FLOW_W     : u32         = 4                ,
+) (
+    i_clk                  : input  clock                         ,
+    i_rst                  : input  reset                         ,
+    in_valid               : input  logic            [SRC_SPEEDUP],
+    in_head                : input  logic            [SRC_SPEEDUP],
+    in_tail                : input  logic            [SRC_SPEEDUP],
+    in_payload             : input  logic<PAYLOAD_W> [SRC_SPEEDUP],
+    in_flow                : input  logic<FLOW_W>    [SRC_SPEEDUP],
+    in_vc                  : input  logic<VC_BITS>   [SRC_SPEEDUP],
+    out_flit_valid         : output logic            [SRC_SPEEDUP],
+    out_flit_head          : output logic            [SRC_SPEEDUP],
+    out_flit_tail          : output logic            [SRC_SPEEDUP],
+    out_flit_payload       : output logic<PAYLOAD_W> [SRC_SPEEDUP],
+    out_flit_flow          : output logic<FLOW_W>    [SRC_SPEEDUP],
+    out_flit_vc            : output logic<VC_BITS>   [SRC_SPEEDUP],
+    out_credit_return      : input  logic<NVC>                    ,
+    out_vc_free            : input  logic<NVC>                    ,
+    credit_available       : output logic<NVC>                    ,
+    channel_status_occupied: output logic<NVC>                    ,
+    channel_status_flow    : output logic<FLOW_W>    [NVC]        ,
+    allocs_alloc           : input  logic<NVC>                    ,
+    allocs_flow            : input  logic<FLOW_W>    [NVC]        ,
+    credit_alloc_alloc     : input  logic<NVC>                    ,
+    credit_alloc_tail      : input  logic<NVC>                    ,
+) {
+    always_comb {
+        for l in 0..SRC_SPEEDUP {
+            out_flit_valid[l]   = in_valid[l];
+            out_flit_head[l]    = in_head[l];
+            out_flit_tail[l]    = in_tail[l];
+            out_flit_payload[l] = in_payload[l];
+            out_flit_flow[l]    = in_flow[l];
+            out_flit_vc[l]      = in_vc[l];
+        }
+    }
+
+    for i in 0..NVC :g_vc {
+        const BS: u32 = VC_BUF[i];
+        const CW: u32 = if $clog2(1 + BS) >: 1 ? $clog2(1 + BS) : 1;
+
+        var occupied: logic        ;
+        var c       : logic<CW>    ;
+        var flow    : logic<FLOW_W>;
+        var c_sum   : logic<CW + 1>;
+
+        assign channel_status_occupied[i] = occupied;
+        assign channel_status_flow[i]     = flow;
+        assign credit_available[i]        = c != 0;
+        assign c_sum                      = c + out_credit_return[i] - credit_alloc_alloc[i];
+
+        always_ff (i_clk, i_rst) {
+            if_reset {
+                occupied = 0;
+                c        = BS;
+            } else if VC_TRAV[i] {
+                if out_vc_free[i] {
+                    occupied = 0;
+                }
+                if allocs_alloc[i] {
+                    occupied = 1;
+                }
+                c = c_sum[CW - 1:0];
+            }
+        }
+
+        always_ff (i_clk) {
+            if VC_TRAV[i] && allocs_alloc[i] {
+                flow = allocs_flow[i];
+            }
+        }
+    }
+}

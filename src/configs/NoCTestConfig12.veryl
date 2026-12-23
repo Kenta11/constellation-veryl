@@ -1,0 +1,766 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+module NoCTestConfig12 (
+    i_clk                           : input  clock    ,
+    i_rst                           : input  reset    ,
+    io_ingress_0_flit_ready         : output logic    ,
+    io_ingress_0_flit_valid         : input  logic    ,
+    io_ingress_0_flit_bits_head     : input  logic    ,
+    io_ingress_0_flit_bits_tail     : input  logic    ,
+    io_ingress_0_flit_bits_payload  : input  logic<64>,
+    io_ingress_0_flit_bits_egress_id: input  logic<3> ,
+    io_ingress_1_flit_ready         : output logic    ,
+    io_ingress_1_flit_valid         : input  logic    ,
+    io_ingress_1_flit_bits_head     : input  logic    ,
+    io_ingress_1_flit_bits_tail     : input  logic    ,
+    io_ingress_1_flit_bits_payload  : input  logic<64>,
+    io_ingress_1_flit_bits_egress_id: input  logic<3> ,
+    io_ingress_2_flit_ready         : output logic    ,
+    io_ingress_2_flit_valid         : input  logic    ,
+    io_ingress_2_flit_bits_head     : input  logic    ,
+    io_ingress_2_flit_bits_tail     : input  logic    ,
+    io_ingress_2_flit_bits_payload  : input  logic<64>,
+    io_ingress_2_flit_bits_egress_id: input  logic<3> ,
+    io_ingress_3_flit_ready         : output logic    ,
+    io_ingress_3_flit_valid         : input  logic    ,
+    io_ingress_3_flit_bits_head     : input  logic    ,
+    io_ingress_3_flit_bits_tail     : input  logic    ,
+    io_ingress_3_flit_bits_payload  : input  logic<64>,
+    io_ingress_3_flit_bits_egress_id: input  logic<3> ,
+    io_egress_0_flit_ready          : input  logic    ,
+    io_egress_0_flit_valid          : output logic    ,
+    io_egress_0_flit_bits_head      : output logic    ,
+    io_egress_0_flit_bits_tail      : output logic    ,
+    io_egress_0_flit_bits_payload   : output logic<64>,
+    io_egress_0_flit_bits_ingress_id: output logic<2> ,
+    io_egress_1_flit_ready          : input  logic    ,
+    io_egress_1_flit_valid          : output logic    ,
+    io_egress_1_flit_bits_head      : output logic    ,
+    io_egress_1_flit_bits_tail      : output logic    ,
+    io_egress_1_flit_bits_payload   : output logic<64>,
+    io_egress_1_flit_bits_ingress_id: output logic<2> ,
+    io_egress_2_flit_ready          : input  logic    ,
+    io_egress_2_flit_valid          : output logic    ,
+    io_egress_2_flit_bits_head      : output logic    ,
+    io_egress_2_flit_bits_tail      : output logic    ,
+    io_egress_2_flit_bits_payload   : output logic<64>,
+    io_egress_2_flit_bits_ingress_id: output logic<2> ,
+    io_egress_3_flit_ready          : input  logic    ,
+    io_egress_3_flit_valid          : output logic    ,
+    io_egress_3_flit_bits_head      : output logic    ,
+    io_egress_3_flit_bits_tail      : output logic    ,
+    io_egress_3_flit_bits_payload   : output logic<64>,
+    io_egress_3_flit_bits_ingress_id: output logic<2> ,
+    io_egress_4_flit_ready          : input  logic    ,
+    io_egress_4_flit_valid          : output logic    ,
+    io_egress_4_flit_bits_head      : output logic    ,
+    io_egress_4_flit_bits_tail      : output logic    ,
+    io_egress_4_flit_bits_payload   : output logic<64>,
+    io_egress_4_flit_bits_ingress_id: output logic<2> ,
+    io_egress_5_flit_ready          : input  logic    ,
+    io_egress_5_flit_valid          : output logic    ,
+    io_egress_5_flit_bits_head      : output logic    ,
+    io_egress_5_flit_bits_tail      : output logic    ,
+    io_egress_5_flit_bits_payload   : output logic<64>,
+    io_egress_5_flit_bits_ingress_id: output logic<2> ,
+    io_egress_6_flit_ready          : input  logic    ,
+    io_egress_6_flit_valid          : output logic    ,
+    io_egress_6_flit_bits_head      : output logic    ,
+    io_egress_6_flit_bits_tail      : output logic    ,
+    io_egress_6_flit_bits_payload   : output logic<64>,
+    io_egress_6_flit_bits_ingress_id: output logic<2> ,
+    io_egress_7_flit_ready          : input  logic    ,
+    io_egress_7_flit_valid          : output logic    ,
+    io_egress_7_flit_bits_head      : output logic    ,
+    io_egress_7_flit_bits_tail      : output logic    ,
+    io_egress_7_flit_bits_payload   : output logic<64>,
+    io_egress_7_flit_bits_ingress_id: output logic<2> ,
+) {
+    var r0_in_flit_valid    : logic     [1];
+    var r0_in_flit_head     : logic     [1];
+    var r0_in_flit_tail     : logic     [1];
+    var r0_in_flit_payload  : logic<64> [1];
+    var r0_in_flit_flow     : logic<7>  [1];
+    var r0_in_flit_vc       : logic<2>  [1];
+    var r0_out_flit_valid   : logic     [1];
+    var r0_out_flit_head    : logic     [1];
+    var r0_out_flit_tail    : logic     [1];
+    var r0_out_flit_payload : logic<64> [1];
+    var r0_out_flit_flow    : logic<7>  [1];
+    var r0_out_flit_vc      : logic<2>  [1];
+    var r0_in_credit_return : logic<3>     ;
+    var r0_in_vc_free       : logic<3>     ;
+    var r0_out_credit_return: logic<1>     ;
+    var r0_out_vc_free      : logic<1>     ;
+    var r0_ingress_ready    : logic     [1];
+    var r0_ingress_valid    : logic     [1];
+    var r0_ingress_head     : logic     [1];
+    var r0_ingress_tail     : logic     [1];
+    var r0_ingress_payload  : logic<64> [1];
+    var r0_ingress_egress_id: logic<3>  [1];
+    var r0_egress_ready     : logic     [2];
+    var r0_egress_valid     : logic     [2];
+    var r0_egress_head      : logic     [2];
+    var r0_egress_tail      : logic     [2];
+    var r0_egress_payload   : logic<64> [2];
+    var r0_egress_ingress_id: logic<2>  [2];
+    var r0_ctrl_enable      : logic        ;
+    var r0_ctrl_write       : logic        ;
+    var r0_ctrl_addr        : logic<8>     ;
+    var r0_ctrl_wdata       : logic<32>    ;
+    var r0_ctrl_rdata       : logic<32>    ;
+
+    inst router_0: Router #(
+        NODE_ID        : 0                                                             ,
+        N_IN           : 1                                                             ,
+        N_INGRESS      : 0                                                             ,
+        N_OUT          : 0                                                             ,
+        N_EGRESS       : 2                                                             ,
+        PAYLOAD_W      : 64                                                            ,
+        VC_BITS        : 2                                                             ,
+        VNET_W         : 1                                                             ,
+        NODE_W         : 2                                                             ,
+        INID_W         : 1                                                             ,
+        EGID_W         : 1                                                             ,
+        INGRESS_ID_W   : 2                                                             ,
+        EGRESS_ID_W    : 3                                                             ,
+        COMBINE_RCVA   : 1'b0                                                          ,
+        COMBINE_SAST   : 1'b0                                                          ,
+        COUPLE_SAVA    : 1'b0                                                          ,
+        HAS_CTRL       : 1'b0                                                          ,
+        VCA_TYPE       : 0                                                             ,
+        NPRIOS         : 1                                                             ,
+        TOT_IN_VC      : 3                                                             ,
+        TOT_OUT_VC     : 2                                                             ,
+        IN_PORT_LANES  : 1                                                             ,
+        IN_CH_VC       : 3                                                             ,
+        OUT_PORT_LANES : 0                                                             ,
+        OUT_CH_VC      : 0                                                             ,
+        IN_NVC         : 8'h3                                                          ,
+        IN_SRC_SPEEDUP : 8'h1                                                          ,
+        IN_DEST_SPEEDUP: 8'h1                                                          ,
+        IN_USE_OQ      : 1'h1                                                          ,
+        IN_UNIFIED     : 1'h1                                                          ,
+        IN_ANY_FIFO    : 1'h0                                                          ,
+        IN_VC_BUF      : 24'h30303                                                     ,
+        IN_VC_TRAV     : 3'h7                                                          ,
+        IN_VC_ALLOW    : 6'h3f                                                         ,
+        OUT_NVC        : 16'h101                                                       ,
+        OUT_SRC_SPEEDUP: 16'h101                                                       ,
+        OUT_VC_BUF     : 16'h101                                                       ,
+        OUT_VC_TRAV    : 2'h3                                                          ,
+        INGRESS_VNET   : 32'h0                                                         ,
+        EGRESS_IDS     : 64'h100000000                                                 ,
+        IGF_N          : 0                                                             ,
+        IGF_UNIT       : 32'h0                                                         ,
+        IGF_EGRESS_ID  : 32'h0                                                         ,
+        IGF_EG_NODE    : 32'h0                                                         ,
+        IGF_EG_NODE_ID : 32'h0                                                         ,
+        EGF_N          : 8                                                             ,
+        EGF_UNIT       : 256'h100000001000000010000000100000000000000000000000000000000,
+        EGF_IN_NODE    : 256'h200000002000000010000000100000002000000020000000100000001,
+        EGF_IN_NODE_ID : 256'h100000000000000010000000000000001000000000000000100000000,
+        EGF_INGRESS_ID : 256'h300000002000000010000000000000003000000020000000100000000,
+        RT_N           : 0                                                             ,
+        RT_IN          : 8'h0                                                          ,
+        RT_VC          : 8'h0                                                          ,
+        RT_FLOW        : 7'h0                                                          ,
+        RT_OUT         : 2'h0                                                          ,
+        PRIO           : 16'h0                                                         ,
+    ) (
+        i_clk                                  ,
+        i_rst                                  ,
+        in_flit_valid    : r0_in_flit_valid    ,
+        in_flit_head     : r0_in_flit_head     ,
+        in_flit_tail     : r0_in_flit_tail     ,
+        in_flit_payload  : r0_in_flit_payload  ,
+        in_flit_flow     : r0_in_flit_flow     ,
+        in_flit_vc       : r0_in_flit_vc       ,
+        in_credit_return : r0_in_credit_return ,
+        in_vc_free       : r0_in_vc_free       ,
+        out_flit_valid   : r0_out_flit_valid   ,
+        out_flit_head    : r0_out_flit_head    ,
+        out_flit_tail    : r0_out_flit_tail    ,
+        out_flit_payload : r0_out_flit_payload ,
+        out_flit_flow    : r0_out_flit_flow    ,
+        out_flit_vc      : r0_out_flit_vc      ,
+        out_credit_return: r0_out_credit_return,
+        out_vc_free      : r0_out_vc_free      ,
+        ingress_ready    : r0_ingress_ready    ,
+        ingress_valid    : r0_ingress_valid    ,
+        ingress_head     : r0_ingress_head     ,
+        ingress_tail     : r0_ingress_tail     ,
+        ingress_payload  : r0_ingress_payload  ,
+        ingress_egress_id: r0_ingress_egress_id,
+        egress_ready     : r0_egress_ready     ,
+        egress_valid     : r0_egress_valid     ,
+        egress_head      : r0_egress_head      ,
+        egress_tail      : r0_egress_tail      ,
+        egress_payload   : r0_egress_payload   ,
+        egress_ingress_id: r0_egress_ingress_id,
+        ctrl_enable      : r0_ctrl_enable      ,
+        ctrl_write       : r0_ctrl_write       ,
+        ctrl_addr        : r0_ctrl_addr        ,
+        ctrl_wdata       : r0_ctrl_wdata       ,
+        ctrl_rdata       : r0_ctrl_rdata       ,
+    );
+
+    var r1_in_flit_valid    : logic     [1];
+    var r1_in_flit_head     : logic     [1];
+    var r1_in_flit_tail     : logic     [1];
+    var r1_in_flit_payload  : logic<64> [1];
+    var r1_in_flit_flow     : logic<7>  [1];
+    var r1_in_flit_vc       : logic<2>  [1];
+    var r1_out_flit_valid   : logic     [2];
+    var r1_out_flit_head    : logic     [2];
+    var r1_out_flit_tail    : logic     [2];
+    var r1_out_flit_payload : logic<64> [2];
+    var r1_out_flit_flow    : logic<7>  [2];
+    var r1_out_flit_vc      : logic<2>  [2];
+    var r1_in_credit_return : logic<3>     ;
+    var r1_in_vc_free       : logic<3>     ;
+    var r1_out_credit_return: logic<6>     ;
+    var r1_out_vc_free      : logic<6>     ;
+    var r1_ingress_ready    : logic     [2];
+    var r1_ingress_valid    : logic     [2];
+    var r1_ingress_head     : logic     [2];
+    var r1_ingress_tail     : logic     [2];
+    var r1_ingress_payload  : logic<64> [2];
+    var r1_ingress_egress_id: logic<3>  [2];
+    var r1_egress_ready     : logic     [2];
+    var r1_egress_valid     : logic     [2];
+    var r1_egress_head      : logic     [2];
+    var r1_egress_tail      : logic     [2];
+    var r1_egress_payload   : logic<64> [2];
+    var r1_egress_ingress_id: logic<2>  [2];
+    var r1_ctrl_enable      : logic        ;
+    var r1_ctrl_write       : logic        ;
+    var r1_ctrl_addr        : logic<8>     ;
+    var r1_ctrl_wdata       : logic<32>    ;
+    var r1_ctrl_rdata       : logic<32>    ;
+
+    inst router_1: Router #(
+        NODE_ID        : 1                  ,
+        N_IN           : 1                  ,
+        N_INGRESS      : 2                  ,
+        N_OUT          : 2                  ,
+        N_EGRESS       : 2                  ,
+        PAYLOAD_W      : 64                 ,
+        VC_BITS        : 2                  ,
+        VNET_W         : 1                  ,
+        NODE_W         : 2                  ,
+        INID_W         : 1                  ,
+        EGID_W         : 1                  ,
+        INGRESS_ID_W   : 2                  ,
+        EGRESS_ID_W    : 3                  ,
+        COMBINE_RCVA   : 1'b0               ,
+        COMBINE_SAST   : 1'b0               ,
+        COUPLE_SAVA    : 1'b0               ,
+        HAS_CTRL       : 1'b0               ,
+        VCA_TYPE       : 0                  ,
+        NPRIOS         : 1                  ,
+        TOT_IN_VC      : 5                  ,
+        TOT_OUT_VC     : 8                  ,
+        IN_PORT_LANES  : 1                  ,
+        IN_CH_VC       : 3                  ,
+        OUT_PORT_LANES : 2                  ,
+        OUT_CH_VC      : 6                  ,
+        IN_NVC         : 24'h10103          ,
+        IN_SRC_SPEEDUP : 24'h10101          ,
+        IN_DEST_SPEEDUP: 24'h10101          ,
+        IN_USE_OQ      : 3'h7               ,
+        IN_UNIFIED     : 3'h7               ,
+        IN_ANY_FIFO    : 3'h0               ,
+        IN_VC_BUF      : 40'h101030303      ,
+        IN_VC_TRAV     : 5'h1f              ,
+        IN_VC_ALLOW    : 40'hffffc7c7c7     ,
+        OUT_NVC        : 32'h1010303        ,
+        OUT_SRC_SPEEDUP: 32'h1010101        ,
+        OUT_VC_BUF     : 64'h101030303030303,
+        OUT_VC_TRAV    : 8'hff              ,
+        INGRESS_VNET   : 64'h0              ,
+        EGRESS_IDS     : 64'h300000002      ,
+        IGF_N          : 16                 ,
+        IGF_UNIT       : 512'h1000000010000000100000001000000010000000100000001000000010000000000000000000000000000000000000000000000000000000000000000,
+        IGF_EGRESS_ID: 512'h7000000060000000500000004000000030000000200000001000000000000000700000006000000050000000400000003000000020000000100000000,
+        IGF_EG_NODE: 512'h3000000030000000200000002000000010000000100000000000000000000000300000003000000020000000200000001000000010000000000000000,
+        IGF_EG_NODE_ID: 512'h1000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000,
+        EGF_N         : 8                                                             ,
+        EGF_UNIT      : 256'h100000001000000010000000100000000000000000000000000000000,
+        EGF_IN_NODE   : 256'h200000002000000010000000100000002000000020000000100000001,
+        EGF_IN_NODE_ID: 256'h100000000000000010000000000000001000000000000000100000000,
+        EGF_INGRESS_ID: 256'h300000002000000010000000000000003000000020000000100000000,
+        RT_N          : 24                                                            ,
+        RT_IN         : 192'h20202020202010101010101000000000000000000000000          ,
+        RT_VC         : 192'h20100020100020100020100                                  ,
+        RT_FLOW       : 168'h3e78e9c3260b962a5089052a54a850a10a14281020               ,
+        RT_OUT        : 192'h383838380707383838380707070707070707070707070707         ,
+        PRIO          : 64'h0                                                         ,
+    ) (
+        i_clk                                  ,
+        i_rst                                  ,
+        in_flit_valid    : r1_in_flit_valid    ,
+        in_flit_head     : r1_in_flit_head     ,
+        in_flit_tail     : r1_in_flit_tail     ,
+        in_flit_payload  : r1_in_flit_payload  ,
+        in_flit_flow     : r1_in_flit_flow     ,
+        in_flit_vc       : r1_in_flit_vc       ,
+        in_credit_return : r1_in_credit_return ,
+        in_vc_free       : r1_in_vc_free       ,
+        out_flit_valid   : r1_out_flit_valid   ,
+        out_flit_head    : r1_out_flit_head    ,
+        out_flit_tail    : r1_out_flit_tail    ,
+        out_flit_payload : r1_out_flit_payload ,
+        out_flit_flow    : r1_out_flit_flow    ,
+        out_flit_vc      : r1_out_flit_vc      ,
+        out_credit_return: r1_out_credit_return,
+        out_vc_free      : r1_out_vc_free      ,
+        ingress_ready    : r1_ingress_ready    ,
+        ingress_valid    : r1_ingress_valid    ,
+        ingress_head     : r1_ingress_head     ,
+        ingress_tail     : r1_ingress_tail     ,
+        ingress_payload  : r1_ingress_payload  ,
+        ingress_egress_id: r1_ingress_egress_id,
+        egress_ready     : r1_egress_ready     ,
+        egress_valid     : r1_egress_valid     ,
+        egress_head      : r1_egress_head      ,
+        egress_tail      : r1_egress_tail      ,
+        egress_payload   : r1_egress_payload   ,
+        egress_ingress_id: r1_egress_ingress_id,
+        ctrl_enable      : r1_ctrl_enable      ,
+        ctrl_write       : r1_ctrl_write       ,
+        ctrl_addr        : r1_ctrl_addr        ,
+        ctrl_wdata       : r1_ctrl_wdata       ,
+        ctrl_rdata       : r1_ctrl_rdata       ,
+    );
+
+    var r2_in_flit_valid    : logic     [1];
+    var r2_in_flit_head     : logic     [1];
+    var r2_in_flit_tail     : logic     [1];
+    var r2_in_flit_payload  : logic<64> [1];
+    var r2_in_flit_flow     : logic<7>  [1];
+    var r2_in_flit_vc       : logic<2>  [1];
+    var r2_out_flit_valid   : logic     [2];
+    var r2_out_flit_head    : logic     [2];
+    var r2_out_flit_tail    : logic     [2];
+    var r2_out_flit_payload : logic<64> [2];
+    var r2_out_flit_flow    : logic<7>  [2];
+    var r2_out_flit_vc      : logic<2>  [2];
+    var r2_in_credit_return : logic<3>     ;
+    var r2_in_vc_free       : logic<3>     ;
+    var r2_out_credit_return: logic<6>     ;
+    var r2_out_vc_free      : logic<6>     ;
+    var r2_ingress_ready    : logic     [2];
+    var r2_ingress_valid    : logic     [2];
+    var r2_ingress_head     : logic     [2];
+    var r2_ingress_tail     : logic     [2];
+    var r2_ingress_payload  : logic<64> [2];
+    var r2_ingress_egress_id: logic<3>  [2];
+    var r2_egress_ready     : logic     [2];
+    var r2_egress_valid     : logic     [2];
+    var r2_egress_head      : logic     [2];
+    var r2_egress_tail      : logic     [2];
+    var r2_egress_payload   : logic<64> [2];
+    var r2_egress_ingress_id: logic<2>  [2];
+    var r2_ctrl_enable      : logic        ;
+    var r2_ctrl_write       : logic        ;
+    var r2_ctrl_addr        : logic<8>     ;
+    var r2_ctrl_wdata       : logic<32>    ;
+    var r2_ctrl_rdata       : logic<32>    ;
+
+    inst router_2: Router #(
+        NODE_ID        : 2                  ,
+        N_IN           : 1                  ,
+        N_INGRESS      : 2                  ,
+        N_OUT          : 2                  ,
+        N_EGRESS       : 2                  ,
+        PAYLOAD_W      : 64                 ,
+        VC_BITS        : 2                  ,
+        VNET_W         : 1                  ,
+        NODE_W         : 2                  ,
+        INID_W         : 1                  ,
+        EGID_W         : 1                  ,
+        INGRESS_ID_W   : 2                  ,
+        EGRESS_ID_W    : 3                  ,
+        COMBINE_RCVA   : 1'b0               ,
+        COMBINE_SAST   : 1'b0               ,
+        COUPLE_SAVA    : 1'b0               ,
+        HAS_CTRL       : 1'b0               ,
+        VCA_TYPE       : 0                  ,
+        NPRIOS         : 1                  ,
+        TOT_IN_VC      : 5                  ,
+        TOT_OUT_VC     : 8                  ,
+        IN_PORT_LANES  : 1                  ,
+        IN_CH_VC       : 3                  ,
+        OUT_PORT_LANES : 2                  ,
+        OUT_CH_VC      : 6                  ,
+        IN_NVC         : 24'h10103          ,
+        IN_SRC_SPEEDUP : 24'h10101          ,
+        IN_DEST_SPEEDUP: 24'h10101          ,
+        IN_USE_OQ      : 3'h7               ,
+        IN_UNIFIED     : 3'h7               ,
+        IN_ANY_FIFO    : 3'h0               ,
+        IN_VC_BUF      : 40'h101030303      ,
+        IN_VC_TRAV     : 5'h1f              ,
+        IN_VC_ALLOW    : 40'hfffff8f8f8     ,
+        OUT_NVC        : 32'h1010303        ,
+        OUT_SRC_SPEEDUP: 32'h1010101        ,
+        OUT_VC_BUF     : 64'h101030303030303,
+        OUT_VC_TRAV    : 8'hff              ,
+        INGRESS_VNET   : 64'h0              ,
+        EGRESS_IDS     : 64'h500000004      ,
+        IGF_N          : 16                 ,
+        IGF_UNIT       : 512'h1000000010000000100000001000000010000000100000001000000010000000000000000000000000000000000000000000000000000000000000000,
+        IGF_EGRESS_ID: 512'h7000000060000000500000004000000030000000200000001000000000000000700000006000000050000000400000003000000020000000100000000,
+        IGF_EG_NODE: 512'h3000000030000000200000002000000010000000100000000000000000000000300000003000000020000000200000001000000010000000000000000,
+        IGF_EG_NODE_ID: 512'h1000000000000000100000000000000010000000000000001000000000000000100000000000000010000000000000001000000000000000100000000,
+        EGF_N         : 8                                                             ,
+        EGF_UNIT      : 256'h100000001000000010000000100000000000000000000000000000000,
+        EGF_IN_NODE   : 256'h200000002000000010000000100000002000000020000000100000001,
+        EGF_IN_NODE_ID: 256'h100000000000000010000000000000001000000000000000100000000,
+        EGF_INGRESS_ID: 256'h300000002000000010000000000000003000000020000000100000000,
+        RT_N          : 24                                                            ,
+        RT_IN         : 192'h20202020202010101010101000000000000000000000000          ,
+        RT_VC         : 192'h20100020100020100020100                                  ,
+        RT_FLOW       : 168'h5eb95aa52a13a646890a03e7cf9e3c78b972e58b16               ,
+        RT_OUT        : 192'h383807070707383807070707383838383838383838383838         ,
+        PRIO          : 64'h0                                                         ,
+    ) (
+        i_clk                                  ,
+        i_rst                                  ,
+        in_flit_valid    : r2_in_flit_valid    ,
+        in_flit_head     : r2_in_flit_head     ,
+        in_flit_tail     : r2_in_flit_tail     ,
+        in_flit_payload  : r2_in_flit_payload  ,
+        in_flit_flow     : r2_in_flit_flow     ,
+        in_flit_vc       : r2_in_flit_vc       ,
+        in_credit_return : r2_in_credit_return ,
+        in_vc_free       : r2_in_vc_free       ,
+        out_flit_valid   : r2_out_flit_valid   ,
+        out_flit_head    : r2_out_flit_head    ,
+        out_flit_tail    : r2_out_flit_tail    ,
+        out_flit_payload : r2_out_flit_payload ,
+        out_flit_flow    : r2_out_flit_flow    ,
+        out_flit_vc      : r2_out_flit_vc      ,
+        out_credit_return: r2_out_credit_return,
+        out_vc_free      : r2_out_vc_free      ,
+        ingress_ready    : r2_ingress_ready    ,
+        ingress_valid    : r2_ingress_valid    ,
+        ingress_head     : r2_ingress_head     ,
+        ingress_tail     : r2_ingress_tail     ,
+        ingress_payload  : r2_ingress_payload  ,
+        ingress_egress_id: r2_ingress_egress_id,
+        egress_ready     : r2_egress_ready     ,
+        egress_valid     : r2_egress_valid     ,
+        egress_head      : r2_egress_head      ,
+        egress_tail      : r2_egress_tail      ,
+        egress_payload   : r2_egress_payload   ,
+        egress_ingress_id: r2_egress_ingress_id,
+        ctrl_enable      : r2_ctrl_enable      ,
+        ctrl_write       : r2_ctrl_write       ,
+        ctrl_addr        : r2_ctrl_addr        ,
+        ctrl_wdata       : r2_ctrl_wdata       ,
+        ctrl_rdata       : r2_ctrl_rdata       ,
+    );
+
+    var r3_in_flit_valid    : logic     [1];
+    var r3_in_flit_head     : logic     [1];
+    var r3_in_flit_tail     : logic     [1];
+    var r3_in_flit_payload  : logic<64> [1];
+    var r3_in_flit_flow     : logic<7>  [1];
+    var r3_in_flit_vc       : logic<2>  [1];
+    var r3_out_flit_valid   : logic     [1];
+    var r3_out_flit_head    : logic     [1];
+    var r3_out_flit_tail    : logic     [1];
+    var r3_out_flit_payload : logic<64> [1];
+    var r3_out_flit_flow    : logic<7>  [1];
+    var r3_out_flit_vc      : logic<2>  [1];
+    var r3_in_credit_return : logic<3>     ;
+    var r3_in_vc_free       : logic<3>     ;
+    var r3_out_credit_return: logic<1>     ;
+    var r3_out_vc_free      : logic<1>     ;
+    var r3_ingress_ready    : logic     [1];
+    var r3_ingress_valid    : logic     [1];
+    var r3_ingress_head     : logic     [1];
+    var r3_ingress_tail     : logic     [1];
+    var r3_ingress_payload  : logic<64> [1];
+    var r3_ingress_egress_id: logic<3>  [1];
+    var r3_egress_ready     : logic     [2];
+    var r3_egress_valid     : logic     [2];
+    var r3_egress_head      : logic     [2];
+    var r3_egress_tail      : logic     [2];
+    var r3_egress_payload   : logic<64> [2];
+    var r3_egress_ingress_id: logic<2>  [2];
+    var r3_ctrl_enable      : logic        ;
+    var r3_ctrl_write       : logic        ;
+    var r3_ctrl_addr        : logic<8>     ;
+    var r3_ctrl_wdata       : logic<32>    ;
+    var r3_ctrl_rdata       : logic<32>    ;
+
+    inst router_3: Router #(
+        NODE_ID        : 3                                                             ,
+        N_IN           : 1                                                             ,
+        N_INGRESS      : 0                                                             ,
+        N_OUT          : 0                                                             ,
+        N_EGRESS       : 2                                                             ,
+        PAYLOAD_W      : 64                                                            ,
+        VC_BITS        : 2                                                             ,
+        VNET_W         : 1                                                             ,
+        NODE_W         : 2                                                             ,
+        INID_W         : 1                                                             ,
+        EGID_W         : 1                                                             ,
+        INGRESS_ID_W   : 2                                                             ,
+        EGRESS_ID_W    : 3                                                             ,
+        COMBINE_RCVA   : 1'b0                                                          ,
+        COMBINE_SAST   : 1'b0                                                          ,
+        COUPLE_SAVA    : 1'b0                                                          ,
+        HAS_CTRL       : 1'b0                                                          ,
+        VCA_TYPE       : 0                                                             ,
+        NPRIOS         : 1                                                             ,
+        TOT_IN_VC      : 3                                                             ,
+        TOT_OUT_VC     : 2                                                             ,
+        IN_PORT_LANES  : 1                                                             ,
+        IN_CH_VC       : 3                                                             ,
+        OUT_PORT_LANES : 0                                                             ,
+        OUT_CH_VC      : 0                                                             ,
+        IN_NVC         : 8'h3                                                          ,
+        IN_SRC_SPEEDUP : 8'h1                                                          ,
+        IN_DEST_SPEEDUP: 8'h1                                                          ,
+        IN_USE_OQ      : 1'h1                                                          ,
+        IN_UNIFIED     : 1'h1                                                          ,
+        IN_ANY_FIFO    : 1'h0                                                          ,
+        IN_VC_BUF      : 24'h30303                                                     ,
+        IN_VC_TRAV     : 3'h7                                                          ,
+        IN_VC_ALLOW    : 6'h3f                                                         ,
+        OUT_NVC        : 16'h101                                                       ,
+        OUT_SRC_SPEEDUP: 16'h101                                                       ,
+        OUT_VC_BUF     : 16'h101                                                       ,
+        OUT_VC_TRAV    : 2'h3                                                          ,
+        INGRESS_VNET   : 32'h0                                                         ,
+        EGRESS_IDS     : 64'h700000006                                                 ,
+        IGF_N          : 0                                                             ,
+        IGF_UNIT       : 32'h0                                                         ,
+        IGF_EGRESS_ID  : 32'h0                                                         ,
+        IGF_EG_NODE    : 32'h0                                                         ,
+        IGF_EG_NODE_ID : 32'h0                                                         ,
+        EGF_N          : 8                                                             ,
+        EGF_UNIT       : 256'h100000001000000010000000100000000000000000000000000000000,
+        EGF_IN_NODE    : 256'h200000002000000010000000100000002000000020000000100000001,
+        EGF_IN_NODE_ID : 256'h100000000000000010000000000000001000000000000000100000000,
+        EGF_INGRESS_ID : 256'h300000002000000010000000000000003000000020000000100000000,
+        RT_N           : 0                                                             ,
+        RT_IN          : 8'h0                                                          ,
+        RT_VC          : 8'h0                                                          ,
+        RT_FLOW        : 7'h0                                                          ,
+        RT_OUT         : 2'h0                                                          ,
+        PRIO           : 16'h0                                                         ,
+    ) (
+        i_clk                                  ,
+        i_rst                                  ,
+        in_flit_valid    : r3_in_flit_valid    ,
+        in_flit_head     : r3_in_flit_head     ,
+        in_flit_tail     : r3_in_flit_tail     ,
+        in_flit_payload  : r3_in_flit_payload  ,
+        in_flit_flow     : r3_in_flit_flow     ,
+        in_flit_vc       : r3_in_flit_vc       ,
+        in_credit_return : r3_in_credit_return ,
+        in_vc_free       : r3_in_vc_free       ,
+        out_flit_valid   : r3_out_flit_valid   ,
+        out_flit_head    : r3_out_flit_head    ,
+        out_flit_tail    : r3_out_flit_tail    ,
+        out_flit_payload : r3_out_flit_payload ,
+        out_flit_flow    : r3_out_flit_flow    ,
+        out_flit_vc      : r3_out_flit_vc      ,
+        out_credit_return: r3_out_credit_return,
+        out_vc_free      : r3_out_vc_free      ,
+        ingress_ready    : r3_ingress_ready    ,
+        ingress_valid    : r3_ingress_valid    ,
+        ingress_head     : r3_ingress_head     ,
+        ingress_tail     : r3_ingress_tail     ,
+        ingress_payload  : r3_ingress_payload  ,
+        ingress_egress_id: r3_ingress_egress_id,
+        egress_ready     : r3_egress_ready     ,
+        egress_valid     : r3_egress_valid     ,
+        egress_head      : r3_egress_head      ,
+        egress_tail      : r3_egress_tail      ,
+        egress_payload   : r3_egress_payload   ,
+        egress_ingress_id: r3_egress_ingress_id,
+        ctrl_enable      : r3_ctrl_enable      ,
+        ctrl_write       : r3_ctrl_write       ,
+        ctrl_addr        : r3_ctrl_addr        ,
+        ctrl_wdata       : r3_ctrl_wdata       ,
+        ctrl_rdata       : r3_ctrl_rdata       ,
+    );
+
+    always_comb {
+        r0_in_flit_valid[0]     = r1_out_flit_valid[0];
+        r0_in_flit_head[0]      = r1_out_flit_head[0];
+        r0_in_flit_tail[0]      = r1_out_flit_tail[0];
+        r0_in_flit_payload[0]   = r1_out_flit_payload[0];
+        r0_in_flit_flow[0]      = r1_out_flit_flow[0];
+        r0_in_flit_vc[0]        = r1_out_flit_vc[0];
+        r0_out_credit_return    = 0;
+        r0_out_vc_free          = 0;
+        r0_ingress_valid[0]     = 0;
+        r0_ingress_head[0]      = 0;
+        r0_ingress_tail[0]      = 0;
+        r0_ingress_payload[0]   = 0;
+        r0_ingress_egress_id[0] = 0;
+        r0_egress_ready[0]      = io_egress_0_flit_ready;
+        r0_egress_ready[1]      = io_egress_1_flit_ready;
+        r0_ctrl_enable          = 0;
+        r0_ctrl_write           = 0;
+        r0_ctrl_addr            = 0;
+        r0_ctrl_wdata           = 0;
+    }
+
+    always_comb {
+        r1_in_flit_valid[0]     = r2_out_flit_valid[0];
+        r1_in_flit_head[0]      = r2_out_flit_head[0];
+        r1_in_flit_tail[0]      = r2_out_flit_tail[0];
+        r1_in_flit_payload[0]   = r2_out_flit_payload[0];
+        r1_in_flit_flow[0]      = r2_out_flit_flow[0];
+        r1_in_flit_vc[0]        = r2_out_flit_vc[0];
+        r1_out_credit_return    = {r2_in_credit_return[2:0], r0_in_credit_return[2:0]};
+        r1_out_vc_free          = {r2_in_vc_free[2:0], r0_in_vc_free[2:0]};
+        r1_ingress_valid[0]     = io_ingress_0_flit_valid;
+        r1_ingress_head[0]      = io_ingress_0_flit_bits_head;
+        r1_ingress_tail[0]      = io_ingress_0_flit_bits_tail;
+        r1_ingress_payload[0]   = io_ingress_0_flit_bits_payload;
+        r1_ingress_egress_id[0] = io_ingress_0_flit_bits_egress_id;
+        r1_ingress_valid[1]     = io_ingress_1_flit_valid;
+        r1_ingress_head[1]      = io_ingress_1_flit_bits_head;
+        r1_ingress_tail[1]      = io_ingress_1_flit_bits_tail;
+        r1_ingress_payload[1]   = io_ingress_1_flit_bits_payload;
+        r1_ingress_egress_id[1] = io_ingress_1_flit_bits_egress_id;
+        r1_egress_ready[0]      = io_egress_2_flit_ready;
+        r1_egress_ready[1]      = io_egress_3_flit_ready;
+        r1_ctrl_enable          = 0;
+        r1_ctrl_write           = 0;
+        r1_ctrl_addr            = 0;
+        r1_ctrl_wdata           = 0;
+    }
+
+    always_comb {
+        r2_in_flit_valid[0]     = r1_out_flit_valid[1];
+        r2_in_flit_head[0]      = r1_out_flit_head[1];
+        r2_in_flit_tail[0]      = r1_out_flit_tail[1];
+        r2_in_flit_payload[0]   = r1_out_flit_payload[1];
+        r2_in_flit_flow[0]      = r1_out_flit_flow[1];
+        r2_in_flit_vc[0]        = r1_out_flit_vc[1];
+        r2_out_credit_return    = {r3_in_credit_return[2:0], r1_in_credit_return[2:0]};
+        r2_out_vc_free          = {r3_in_vc_free[2:0], r1_in_vc_free[2:0]};
+        r2_ingress_valid[0]     = io_ingress_2_flit_valid;
+        r2_ingress_head[0]      = io_ingress_2_flit_bits_head;
+        r2_ingress_tail[0]      = io_ingress_2_flit_bits_tail;
+        r2_ingress_payload[0]   = io_ingress_2_flit_bits_payload;
+        r2_ingress_egress_id[0] = io_ingress_2_flit_bits_egress_id;
+        r2_ingress_valid[1]     = io_ingress_3_flit_valid;
+        r2_ingress_head[1]      = io_ingress_3_flit_bits_head;
+        r2_ingress_tail[1]      = io_ingress_3_flit_bits_tail;
+        r2_ingress_payload[1]   = io_ingress_3_flit_bits_payload;
+        r2_ingress_egress_id[1] = io_ingress_3_flit_bits_egress_id;
+        r2_egress_ready[0]      = io_egress_4_flit_ready;
+        r2_egress_ready[1]      = io_egress_5_flit_ready;
+        r2_ctrl_enable          = 0;
+        r2_ctrl_write           = 0;
+        r2_ctrl_addr            = 0;
+        r2_ctrl_wdata           = 0;
+    }
+
+    always_comb {
+        r3_in_flit_valid[0]     = r2_out_flit_valid[1];
+        r3_in_flit_head[0]      = r2_out_flit_head[1];
+        r3_in_flit_tail[0]      = r2_out_flit_tail[1];
+        r3_in_flit_payload[0]   = r2_out_flit_payload[1];
+        r3_in_flit_flow[0]      = r2_out_flit_flow[1];
+        r3_in_flit_vc[0]        = r2_out_flit_vc[1];
+        r3_out_credit_return    = 0;
+        r3_out_vc_free          = 0;
+        r3_ingress_valid[0]     = 0;
+        r3_ingress_head[0]      = 0;
+        r3_ingress_tail[0]      = 0;
+        r3_ingress_payload[0]   = 0;
+        r3_ingress_egress_id[0] = 0;
+        r3_egress_ready[0]      = io_egress_6_flit_ready;
+        r3_egress_ready[1]      = io_egress_7_flit_ready;
+        r3_ctrl_enable          = 0;
+        r3_ctrl_write           = 0;
+        r3_ctrl_addr            = 0;
+        r3_ctrl_wdata           = 0;
+    }
+
+    always_comb {
+        io_ingress_0_flit_ready          = r1_ingress_ready[0];
+        io_ingress_1_flit_ready          = r1_ingress_ready[1];
+        io_ingress_2_flit_ready          = r2_ingress_ready[0];
+        io_ingress_3_flit_ready          = r2_ingress_ready[1];
+        io_egress_0_flit_valid           = r0_egress_valid[0];
+        io_egress_0_flit_bits_head       = r0_egress_head[0];
+        io_egress_0_flit_bits_tail       = r0_egress_tail[0];
+        io_egress_0_flit_bits_payload    = r0_egress_payload[0];
+        io_egress_0_flit_bits_ingress_id = r0_egress_ingress_id[0];
+        io_egress_1_flit_valid           = r0_egress_valid[1];
+        io_egress_1_flit_bits_head       = r0_egress_head[1];
+        io_egress_1_flit_bits_tail       = r0_egress_tail[1];
+        io_egress_1_flit_bits_payload    = r0_egress_payload[1];
+        io_egress_1_flit_bits_ingress_id = r0_egress_ingress_id[1];
+        io_egress_2_flit_valid           = r1_egress_valid[0];
+        io_egress_2_flit_bits_head       = r1_egress_head[0];
+        io_egress_2_flit_bits_tail       = r1_egress_tail[0];
+        io_egress_2_flit_bits_payload    = r1_egress_payload[0];
+        io_egress_2_flit_bits_ingress_id = r1_egress_ingress_id[0];
+        io_egress_3_flit_valid           = r1_egress_valid[1];
+        io_egress_3_flit_bits_head       = r1_egress_head[1];
+        io_egress_3_flit_bits_tail       = r1_egress_tail[1];
+        io_egress_3_flit_bits_payload    = r1_egress_payload[1];
+        io_egress_3_flit_bits_ingress_id = r1_egress_ingress_id[1];
+        io_egress_4_flit_valid           = r2_egress_valid[0];
+        io_egress_4_flit_bits_head       = r2_egress_head[0];
+        io_egress_4_flit_bits_tail       = r2_egress_tail[0];
+        io_egress_4_flit_bits_payload    = r2_egress_payload[0];
+        io_egress_4_flit_bits_ingress_id = r2_egress_ingress_id[0];
+        io_egress_5_flit_valid           = r2_egress_valid[1];
+        io_egress_5_flit_bits_head       = r2_egress_head[1];
+        io_egress_5_flit_bits_tail       = r2_egress_tail[1];
+        io_egress_5_flit_bits_payload    = r2_egress_payload[1];
+        io_egress_5_flit_bits_ingress_id = r2_egress_ingress_id[1];
+        io_egress_6_flit_valid           = r3_egress_valid[0];
+        io_egress_6_flit_bits_head       = r3_egress_head[0];
+        io_egress_6_flit_bits_tail       = r3_egress_tail[0];
+        io_egress_6_flit_bits_payload    = r3_egress_payload[0];
+        io_egress_6_flit_bits_ingress_id = r3_egress_ingress_id[0];
+        io_egress_7_flit_valid           = r3_egress_valid[1];
+        io_egress_7_flit_bits_head       = r3_egress_head[1];
+        io_egress_7_flit_bits_tail       = r3_egress_tail[1];
+        io_egress_7_flit_bits_payload    = r3_egress_payload[1];
+        io_egress_7_flit_bits_ingress_id = r3_egress_ingress_id[1];
+    }
+}

@@ -1,0 +1,77 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module Switch #(
+    param IN_LANES : u32 = 1 ,
+    param OUT_LANES: u32 = 1 ,
+    param PAYLOAD_W: u32 = 64,
+    param FLOW_W   : u32 = 4 ,
+    param VC_BITS  : u32 = 1 ,
+    param OUT_VID_W: u32 = 1 ,
+) (
+    in_valid       : input  logic            [IN_LANES] ,
+    in_head        : input  logic            [IN_LANES] ,
+    in_tail        : input  logic            [IN_LANES] ,
+    in_payload     : input  logic<PAYLOAD_W> [IN_LANES] ,
+    in_flow        : input  logic<FLOW_W>    [IN_LANES] ,
+    in_virt_channel: input  logic<OUT_VID_W> [IN_LANES] ,
+    out_valid      : output logic            [OUT_LANES],
+    out_head       : output logic            [OUT_LANES],
+    out_tail       : output logic            [OUT_LANES],
+    out_payload    : output logic<PAYLOAD_W> [OUT_LANES],
+    out_flow       : output logic<FLOW_W>    [OUT_LANES],
+    out_vc         : output logic<VC_BITS>   [OUT_LANES],
+    sel            : input  logic<IN_LANES>  [OUT_LANES],
+) {
+    var vid: logic<OUT_VID_W>;
+
+    always_comb {
+        for k in 0..OUT_LANES {
+            out_valid[k]   = 0;
+            out_head[k]    = 0;
+            out_tail[k]    = 0;
+            out_payload[k] = 0;
+            out_flow[k]    = 0;
+            vid            = 0;
+            for m in 0..IN_LANES {
+                if IN_LANES == 1 || sel[k][m] {
+                    out_valid[k]   |= in_valid[m];
+                    out_head[k]    |= in_head[m];
+                    out_tail[k]    |= in_tail[m];
+                    out_payload[k] |= in_payload[m];
+                    out_flow[k]    |= in_flow[m];
+                    vid            |= in_virt_channel[m];
+                }
+            }
+            out_valid[k] = out_valid[k] && sel[k] != 0;
+            out_vc[k]    = vid;
+        }
+    }
+}

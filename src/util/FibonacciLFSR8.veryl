@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: Apache-2.0
+// Ported to Veryl from chisel3 src/main/scala/chisel3/util/random/FibonacciLFSR.scala and PRNG.scala (LFSR(8)) at v3.5.6.
+module FibonacciLFSR8 (
+    i_clk    : input  clock   ,
+    i_rst    : input  reset   ,
+    increment: input  logic   ,
+    out      : output logic<8>,
+) {
+    var state: logic<8>;
+
+    assign out = state;
+
+    always_ff (i_clk, i_rst) {
+        if_reset {
+            state = 8'd1;
+        } else if increment {
+            state = {state[6:0], state[7] ^ state[5] ^ state[4] ^ state[3]};
+        }
+    }
+}

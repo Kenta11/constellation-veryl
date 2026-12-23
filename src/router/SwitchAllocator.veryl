@@ -1,0 +1,154 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module SwitchAllocator #(
+    param N_ALL_OUT      : u32               = 1                      ,
+    param OUT_NVC        : bit<N_ALL_OUT, 8> = {8'd1 repeat N_ALL_OUT},
+    param OUT_SRC_SPEEDUP: bit<N_ALL_OUT, 8> = {8'd1 repeat N_ALL_OUT},
+    param TOT_OUT_VC     : u32               = 1                      ,
+    param IN_LANES       : u32               = 1                      ,
+    param OUT_LANES      : u32               = 1                      ,
+) (
+    i_clk             : input  clock                        ,
+    i_rst             : input  reset                        ,
+    req_ready         : output logic             [IN_LANES] ,
+    req_valid         : input  logic             [IN_LANES] ,
+    req_vc_sel        : input  logic<TOT_OUT_VC> [IN_LANES] ,
+    req_tail          : input  logic             [IN_LANES] ,
+    #[allow(multiple_assign)]
+    credit_alloc_alloc: output logic<TOT_OUT_VC>            ,
+    #[allow(multiple_assign)]
+    credit_alloc_tail : output logic<TOT_OUT_VC>            ,
+    #[allow(multiple_assign)]
+    switch_sel        : output logic<IN_LANES>   [OUT_LANES],
+) {
+    function out_off (
+        o: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_OUT {
+            if k <: o {
+                s += OUT_NVC[k];
+            }
+        }
+        return s;
+    }
+
+    function lane_off (
+        o: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_OUT {
+            if k <: o {
+                s += OUT_SRC_SPEEDUP[k];
+            }
+        }
+        return s;
+    }
+
+    var arb_in_fire: logic<IN_LANES> [N_ALL_OUT];
+
+    for o in 0..N_ALL_OUT :g_arb {
+        const NV : u32 = OUT_NVC[o];
+        const OFF: u32 = out_off(o);
+        const SP : u32 = OUT_SRC_SPEEDUP[o];
+        const LO : u32 = lane_off(o);
+
+        var in_ready  : logic             [IN_LANES];
+        var in_valid  : logic             [IN_LANES];
+        var out_ready : logic             [SP]      ;
+        var out_valid : logic             [SP]      ;
+        var out_vc_sel: logic<TOT_OUT_VC> [SP]      ;
+        var out_tail  : logic             [SP]      ;
+        var chosen_oh : logic<IN_LANES>   [SP]      ;
+
+        always_comb {
+            for m in 0..IN_LANES {
+                in_valid[m]       = req_valid[m] && |req_vc_sel[m][OFF+:NV];
+                arb_in_fire[o][m] = in_ready[m] && in_valid[m];
+            }
+            for j in 0..SP {
+                out_ready[j] = 1;
+            }
+        }
+
+        inst arb: SwitchArbiter #(
+            IN_N : IN_LANES  ,
+            OUT_N: SP        ,
+            VW   : TOT_OUT_VC,
+        ) (
+            i_clk                 ,
+            i_rst                 ,
+            in_ready              ,
+            in_valid              ,
+            in_vc_sel : req_vc_sel,
+            in_tail   : req_tail  ,
+            out_ready             ,
+            out_valid             ,
+            out_vc_sel            ,
+            out_tail              ,
+            chosen_oh             ,
+        );
+
+        always_comb {
+            for j in 0..SP {
+                for m in 0..IN_LANES {
+                    switch_sel[LO + j][m] = in_valid[m] && chosen_oh[j][m] && out_valid[j];
+                }
+            }
+        }
+
+        always_comb {
+            for v in 0..NV {
+                credit_alloc_alloc[OFF + v] = 0;
+                credit_alloc_tail[OFF + v]  = 0;
+                for k in 0..SP {
+                    if out_valid[k] && out_vc_sel[k][OFF + v] {
+                        credit_alloc_alloc[OFF + v] = 1;
+                        credit_alloc_tail[OFF + v]  = out_tail[k];
+                    }
+                }
+            }
+        }
+    }
+
+    always_comb {
+        for m in 0..IN_LANES {
+            req_ready[m] = 0;
+            for o in 0..N_ALL_OUT {
+                if arb_in_fire[o][m] {
+                    req_ready[m] = 1;
+                }
+            }
+        }
+    }
+}

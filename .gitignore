@@ -1,0 +1,5 @@
+target/
+.build/
+dependencies/
+*.f
+__pycache__/

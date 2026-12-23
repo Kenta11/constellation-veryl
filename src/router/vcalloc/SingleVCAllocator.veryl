@@ -1,0 +1,134 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module SingleVCAllocator #(
+    param POLICY    : u32                = 0                       ,
+    param N_ALL_IN  : u32                = 1                       ,
+    param TOT_OUT_VC: u32                = 1                       ,
+    param FLOW_W    : u32                = 4                       ,
+    param IN_VC_W   : u32                = 1                       ,
+    param NPRIOS    : u32                = 1                       ,
+    param PRIO      : bit<TOT_OUT_VC, 8> = {8'd0 repeat TOT_OUT_VC},
+) (
+    i_clk                  : input  clock                         ,
+    i_rst                  : input  reset                         ,
+    req_ready              : output logic             [N_ALL_IN]  ,
+    req_valid              : input  logic             [N_ALL_IN]  ,
+    req_flow               : input  logic<FLOW_W>     [N_ALL_IN]  ,
+    req_in_vc              : input  logic<IN_VC_W>    [N_ALL_IN]  ,
+    req_vc_sel             : input  logic<TOT_OUT_VC> [N_ALL_IN]  ,
+    resp_vc_sel            : output logic<TOT_OUT_VC> [N_ALL_IN]  ,
+    channel_status_occupied: input  logic<TOT_OUT_VC>             ,
+    out_allocs_alloc       : output logic<TOT_OUT_VC>             ,
+    out_allocs_flow        : output logic<FLOW_W>     [TOT_OUT_VC],
+) {
+    var mask       : logic<N_ALL_IN>               ;
+    var mask_n     : logic<N_ALL_IN>               ;
+    var in_arb_reqs: logic<TOT_OUT_VC>   [N_ALL_IN];
+    var in_arb_vals: logic<N_ALL_IN>               ;
+    var full       : logic<2 * N_ALL_IN>           ;
+    var filter     : logic<2 * N_ALL_IN>           ;
+    var in_arb_sel : logic<N_ALL_IN>               ;
+    var in_flow    : logic<FLOW_W>                 ;
+    var in_vc_sel  : logic<TOT_OUT_VC>             ;
+    var any_fire   : logic                         ;
+    var policy_sel : logic<TOT_OUT_VC>             ;
+    var in_alloc   : logic<TOT_OUT_VC>             ;
+
+    always_comb {
+        for i in 0..N_ALL_IN {
+            in_arb_reqs[i] = req_vc_sel[i] & ~channel_status_occupied;
+            in_arb_vals[i] = req_valid[i] && |in_arb_reqs[i];
+        }
+        full       = {in_arb_vals, in_arb_vals & ~mask};
+        filter     = full & (~full + 1);
+        in_arb_sel = filter[N_ALL_IN - 1:0] | (filter >> N_ALL_IN);
+        mask_n     = mask;
+        if |in_arb_vals {
+            mask_n = 0;
+            for w in 0..N_ALL_IN {
+                if N_ALL_IN == 1 || in_arb_sel[w] {
+                    mask_n |= (1 << (w + 1)) - 1;
+                }
+            }
+        }
+        in_flow   = 0;
+        in_vc_sel = 0;
+        any_fire  = 0;
+        for i in 0..N_ALL_IN {
+            if N_ALL_IN == 1 || in_arb_sel[i] {
+                in_flow   |= req_flow[i];
+                in_vc_sel |= in_arb_reqs[i];
+            }
+            req_ready[i] = in_arb_sel[i];
+            any_fire     = any_fire || (req_valid[i] && in_arb_sel[i]);
+        }
+        in_alloc = if |in_arb_vals ? policy_sel : 0;
+        for i in 0..N_ALL_IN {
+            resp_vc_sel[i] = in_alloc;
+        }
+        out_allocs_alloc = in_alloc;
+        for k in 0..TOT_OUT_VC {
+            out_allocs_flow[k] = in_flow;
+        }
+    }
+
+    always_ff (i_clk, i_rst) {
+        if_reset {
+            mask = 0;
+        } else {
+            mask = mask_n;
+        }
+    }
+
+    if POLICY == 1 :g_prio {
+        inst policy: PrioritizingPolicy #(
+            W     : TOT_OUT_VC,
+            NPRIOS: NPRIOS    ,
+            PRIO  : PRIO      ,
+        ) (
+            i_clk             ,
+            i_rst             ,
+            in_req: in_vc_sel ,
+            fire  : any_fire  ,
+            sel   : policy_sel,
+        );
+    } else :g_islip {
+        inst policy: ISLIPPolicy #(
+            W: TOT_OUT_VC,
+        ) (
+            i_clk             ,
+            i_rst             ,
+            in_req: in_vc_sel ,
+            fire  : any_fire  ,
+            sel   : policy_sel,
+        );
+    }
+}

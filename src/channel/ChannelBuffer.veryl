@@ -1,0 +1,125 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module ChannelBuffer #(
+    param DEPTH    : u32 = 1 ,
+    param NVC      : u32 = 1 ,
+    param LANES    : u32 = 1 ,
+    param TRAV     : bit = 1 ,
+    param PAYLOAD_W: u32 = 64,
+    param FLOW_W   : u32 = 4 ,
+    param VC_BITS  : u32 = 1 ,
+) (
+    i_clk            : input  clock                   ,
+    i_rst            : input  reset                   ,
+    in_flit_valid    : input  logic            [LANES],
+    in_flit_head     : input  logic            [LANES],
+    in_flit_tail     : input  logic            [LANES],
+    in_flit_payload  : input  logic<PAYLOAD_W> [LANES],
+    in_flit_flow     : input  logic<FLOW_W>    [LANES],
+    in_flit_vc       : input  logic<VC_BITS>   [LANES],
+    in_credit_return : output logic<NVC>              ,
+    in_vc_free       : output logic<NVC>              ,
+    out_flit_valid   : output logic            [LANES],
+    out_flit_head    : output logic            [LANES],
+    out_flit_tail    : output logic            [LANES],
+    out_flit_payload : output logic<PAYLOAD_W> [LANES],
+    out_flit_flow    : output logic<FLOW_W>    [LANES],
+    out_flit_vc      : output logic<VC_BITS>   [LANES],
+    out_credit_return: input  logic<NVC>              ,
+    out_vc_free      : input  logic<NVC>              ,
+) {
+    if TRAV :g_trav {
+        var v      : logic            [LANES];
+        var head   : logic            [LANES];
+        var tail   : logic            [LANES];
+        var payload: logic<PAYLOAD_W> [LANES];
+        var flow   : logic<FLOW_W>    [LANES];
+        var vc     : logic<VC_BITS>   [LANES];
+        var cr_sr  : logic<NVC>       [DEPTH];
+        var vf_sr  : logic<NVC>       [DEPTH];
+
+        always_ff (i_clk, i_rst) {
+            if_reset {
+                for l in 0..LANES {
+                    v[l] = 0;
+                }
+            } else {
+                for l in 0..LANES {
+                    v[l] = in_flit_valid[l];
+                }
+            }
+        }
+
+        always_ff (i_clk) {
+            for l in 0..LANES {
+                if in_flit_valid[l] {
+                    head[l]    = in_flit_head[l];
+                    tail[l]    = in_flit_tail[l];
+                    payload[l] = in_flit_payload[l];
+                    flow[l]    = in_flit_flow[l];
+                    vc[l]      = in_flit_vc[l];
+                }
+            }
+            cr_sr[0] = out_credit_return;
+            vf_sr[0] = out_vc_free;
+            for d in 1..DEPTH {
+                cr_sr[d] = cr_sr[d - 1];
+                vf_sr[d] = vf_sr[d - 1];
+            }
+        }
+
+        always_comb {
+            for l in 0..LANES {
+                out_flit_valid[l]   = v[l];
+                out_flit_head[l]    = head[l];
+                out_flit_tail[l]    = tail[l];
+                out_flit_payload[l] = payload[l];
+                out_flit_flow[l]    = flow[l];
+                out_flit_vc[l]      = vc[l];
+            }
+            in_credit_return = cr_sr[DEPTH - 1];
+            in_vc_free       = vf_sr[DEPTH - 1];
+        }
+    } else :g_tieoff {
+        always_comb {
+            for l in 0..LANES {
+                out_flit_valid[l]   = 0;
+                out_flit_head[l]    = 0;
+                out_flit_tail[l]    = 0;
+                out_flit_payload[l] = 0;
+                out_flit_flow[l]    = 0;
+                out_flit_vc[l]      = 0;
+            }
+            in_credit_return = 0;
+            in_vc_free       = 0;
+        }
+    }
+}

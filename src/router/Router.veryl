@@ -1,0 +1,933 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module Router #(
+    param NODE_ID        : u32                      = 0 ,
+    param N_IN           : u32                      = 0 ,
+    param N_INGRESS      : u32                      = 1 ,
+    param N_OUT          : u32                      = 0 ,
+    param N_EGRESS       : u32                      = 1 ,
+    param PAYLOAD_W      : u32                      = 64,
+    param VC_BITS        : u32                      = 1 ,
+    param VNET_W         : u32                      = 1 ,
+    param NODE_W         : u32                      = 1 ,
+    param INID_W         : u32                      = 1 ,
+    param EGID_W         : u32                      = 1 ,
+    param INGRESS_ID_W   : u32                      = 1 ,
+    param EGRESS_ID_W    : u32                      = 1 ,
+    param COMBINE_RCVA   : bit                      = 0 ,
+    param COMBINE_SAST   : bit                      = 0 ,
+    param COUPLE_SAVA    : bit                      = 0 ,
+    param HAS_CTRL       : bit                      = 0 ,
+    param VCA_TYPE       : u32                      = 0 ,
+    param NPRIOS         : u32                      = 1 ,
+    param TOT_IN_VC      : u32                      = 1 ,
+    param TOT_OUT_VC     : u32                      = 1 ,
+    param IN_PORT_LANES  : u32                      = 0 ,
+    param IN_CH_VC       : u32                      = 0 ,
+    param OUT_PORT_LANES : u32                      = 0 ,
+    param OUT_CH_VC      : u32                      = 0 ,
+    param IN_NVC         : bit<N_IN + N_INGRESS, 8> = {8'd1 repeat N_IN + N_INGRESS},
+    param IN_SRC_SPEEDUP : bit<N_IN + N_INGRESS, 8> = {8'd1 repeat N_IN + N_INGRESS},
+    param IN_DEST_SPEEDUP: bit<N_IN + N_INGRESS, 8> = {8'd1 repeat N_IN + N_INGRESS},
+    param IN_USE_OQ      : bit<N_IN + N_INGRESS> = '1,
+    param IN_UNIFIED     : bit<N_IN + N_INGRESS> = '1,
+    param IN_ANY_FIFO    : bit<N_IN + N_INGRESS>      = '0,
+    param IN_VC_BUF      : bit<TOT_IN_VC, 8>          = {8'd1 repeat TOT_IN_VC},
+    param IN_VC_TRAV     : bit<TOT_IN_VC>             = '1                     ,
+    param IN_VC_ALLOW    : bit<TOT_IN_VC, TOT_OUT_VC> = '1                     ,
+    param OUT_NVC        : bit<N_OUT + N_EGRESS, 8>   = {8'd1 repeat N_OUT + N_EGRESS},
+    param OUT_SRC_SPEEDUP: bit<N_OUT + N_EGRESS, 8>   = {8'd1 repeat N_OUT + N_EGRESS},
+    param OUT_VC_BUF     : bit<TOT_OUT_VC, 8>         = {8'd1 repeat TOT_OUT_VC},
+    param OUT_VC_TRAV    : bit<TOT_OUT_VC>            = '1                      ,
+    param INGRESS_VNET   : bit<if N_INGRESS == 0 ? 1 : N_INGRESS, 32> = 0,
+    param EGRESS_IDS     : bit<if N_EGRESS == 0 ? 1 : N_EGRESS, 32> = 0,
+    param IGF_N          : u32                                      = 0,
+    param IGF_UNIT       : bit<if IGF_N == 0 ? 1 : IGF_N, 32> = 0,
+    param IGF_EGRESS_ID  : bit<if IGF_N == 0 ? 1 : IGF_N, 32> = 0,
+    param IGF_EG_NODE    : bit<if IGF_N == 0 ? 1 : IGF_N, 32> = 0,
+    param IGF_EG_NODE_ID : bit<if IGF_N == 0 ? 1 : IGF_N, 32> = 0,
+    param EGF_N          : u32                                = 0,
+    param EGF_UNIT       : bit<if EGF_N == 0 ? 1 : EGF_N, 32> = 0,
+    param EGF_IN_NODE    : bit<if EGF_N == 0 ? 1 : EGF_N, 32> = 0,
+    param EGF_IN_NODE_ID : bit<if EGF_N == 0 ? 1 : EGF_N, 32> = 0,
+    param EGF_INGRESS_ID : bit<if EGF_N == 0 ? 1 : EGF_N, 32> = 0,
+    param RT_N           : u32                                = 0,
+    param RT_IN          : bit<if RT_N == 0 ? 1 : RT_N, 8> = 0,
+    param RT_VC          : bit<if RT_N == 0 ? 1 : RT_N, 8> = 0,
+    param RT_FLOW        : bit<if RT_N == 0 ? 1 : RT_N, VNET_W + 2 * NODE_W + INID_W + EGID_W> = 0,
+    param RT_OUT         : bit<if RT_N == 0 ? 1 : RT_N, TOT_OUT_VC> = 0,
+    param PRIO           : bit<TOT_OUT_VC, 8>                       = {8'd0 repeat TOT_OUT_VC},
+) (
+    i_clk            : input  clock                                       ,
+    i_rst            : input  reset                                       ,
+    in_flit_valid    : input  logic                                        [if IN_PORT_LANES == 0 ? 1 : IN_PORT_LANES],
+    in_flit_head     : input  logic                                        [if IN_PORT_LANES == 0 ? 1 : IN_PORT_LANES],
+    in_flit_tail     : input  logic                                        [if IN_PORT_LANES == 0 ? 1 : IN_PORT_LANES],
+    in_flit_payload  : input  logic<PAYLOAD_W>                             [if IN_PORT_LANES == 0 ? 1 : IN_PORT_LANES],
+    in_flit_flow     : input  logic<VNET_W + 2 * NODE_W + INID_W + EGID_W> [if IN_PORT_LANES == 0 ? 1 : IN_PORT_LANES],
+    in_flit_vc       : input  logic<VC_BITS>                               [if IN_PORT_LANES == 0 ? 1 : IN_PORT_LANES],
+    in_credit_return : output logic<if IN_CH_VC == 0 ? 1 : IN_CH_VC>,
+    in_vc_free       : output logic<if IN_CH_VC == 0 ? 1 : IN_CH_VC>      ,
+    out_flit_valid   : output logic                                        [if OUT_PORT_LANES == 0 ?
+        1
+    :
+        OUT_PORT_LANES
+    ],
+    out_flit_head    : output logic                                        [if OUT_PORT_LANES == 0 ?
+        1
+    :
+        OUT_PORT_LANES
+    ],
+    out_flit_tail    : output logic                                        [if OUT_PORT_LANES == 0 ?
+        1
+    :
+        OUT_PORT_LANES
+    ],
+    out_flit_payload : output logic<PAYLOAD_W>                             [if OUT_PORT_LANES == 0 ?
+        1
+    :
+        OUT_PORT_LANES
+    ],
+    out_flit_flow    : output logic<VNET_W + 2 * NODE_W + INID_W + EGID_W> [if OUT_PORT_LANES == 0 ?
+        1
+    :
+        OUT_PORT_LANES
+    ],
+    out_flit_vc      : output logic<VC_BITS>                               [if OUT_PORT_LANES == 0 ?
+        1
+    :
+        OUT_PORT_LANES
+    ],
+    out_credit_return: input  logic<if OUT_CH_VC == 0 ? 1 : OUT_CH_VC>,
+    out_vc_free      : input  logic<if OUT_CH_VC == 0 ? 1 : OUT_CH_VC>,
+    ingress_ready    : output logic                                    [if N_INGRESS == 0 ? 1 : N_INGRESS],
+    ingress_valid    : input  logic                                    [if N_INGRESS == 0 ? 1 : N_INGRESS],
+    ingress_head     : input  logic                                    [if N_INGRESS == 0 ? 1 : N_INGRESS],
+    ingress_tail     : input  logic                                    [if N_INGRESS == 0 ? 1 : N_INGRESS],
+    ingress_payload  : input  logic<PAYLOAD_W>                         [if N_INGRESS == 0 ? 1 : N_INGRESS],
+    ingress_egress_id: input  logic<EGRESS_ID_W>                       [if N_INGRESS == 0 ? 1 : N_INGRESS],
+    egress_ready     : input  logic                                    [if N_EGRESS == 0 ? 1 : N_EGRESS],
+    egress_valid     : output logic                                    [if N_EGRESS == 0 ? 1 : N_EGRESS],
+    egress_head      : output logic                                    [if N_EGRESS == 0 ? 1 : N_EGRESS],
+    egress_tail      : output logic                                    [if N_EGRESS == 0 ? 1 : N_EGRESS],
+    egress_payload   : output logic<PAYLOAD_W>                         [if N_EGRESS == 0 ? 1 : N_EGRESS],
+    egress_ingress_id: output logic<INGRESS_ID_W>                      [if N_EGRESS == 0 ? 1 : N_EGRESS],
+    ctrl_enable      : input  logic                                                                     ,
+    ctrl_write       : input  logic                                                                     ,
+    ctrl_addr        : input  logic<8>                                                                  ,
+    ctrl_wdata       : input  logic<32>                                                                 ,
+    ctrl_rdata       : output logic<32>                                                                 ,
+) {
+    const N_ALL_IN : u32 = N_IN + N_INGRESS;
+    const N_ALL_OUT: u32 = N_OUT + N_EGRESS;
+    const FLOW_W   : u32 = VNET_W + 2 * NODE_W + INID_W + EGID_W;
+
+    function in_vc_off (
+        i: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_IN {
+            if k <: i {
+                s += IN_NVC[k];
+            }
+        }
+        return s;
+    }
+
+    function out_vc_off (
+        o: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_OUT {
+            if k <: o {
+                s += OUT_NVC[k];
+            }
+        }
+        return s;
+    }
+
+    function in_port_lane_off (
+        i: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_IN {
+            if k <: i {
+                s += IN_SRC_SPEEDUP[k];
+            }
+        }
+        return s;
+    }
+
+    function in_lane_off (
+        i: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_IN {
+            if k <: i {
+                s += IN_DEST_SPEEDUP[k];
+            }
+        }
+        return s;
+    }
+
+    function out_lane_off (
+        o: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_OUT {
+            if k <: o {
+                s += OUT_SRC_SPEEDUP[k];
+            }
+        }
+        return s;
+    }
+
+    function max_in_nvc () -> u32 {
+        var m: u32;
+        m = 1;
+        for k in 0..N_ALL_IN {
+            if IN_NVC[k] >: m {
+                m = IN_NVC[k];
+            }
+        }
+        return m;
+    }
+
+    function max_out_nvc () -> u32 {
+        var m: u32;
+        m = 1;
+        for k in 0..N_ALL_OUT {
+            if OUT_NVC[k] >: m {
+                m = OUT_NVC[k];
+            }
+        }
+        return m;
+    }
+
+    function max_in_ds () -> u32 {
+        var m: u32;
+        m = 1;
+        for k in 0..N_ALL_IN {
+            if IN_DEST_SPEEDUP[k] >: m {
+                m = IN_DEST_SPEEDUP[k];
+            }
+        }
+        return m;
+    }
+
+    function max_out_ss () -> u32 {
+        var m: u32;
+        m = 1;
+        for k in 0..N_ALL_OUT {
+            if OUT_SRC_SPEEDUP[k] >: m {
+                m = OUT_SRC_SPEEDUP[k];
+            }
+        }
+        return m;
+    }
+
+    function igf_off (
+        u: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for r in 0..IGF_N {
+            if IGF_UNIT[r] <: u {
+                s += 1;
+            }
+        }
+        return s;
+    }
+
+    function egf_off (
+        u: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for r in 0..EGF_N {
+            if EGF_UNIT[r] <: u {
+                s += 1;
+            }
+        }
+        return s;
+    }
+
+    const IN_LANES  : u32 = in_lane_off(N_ALL_IN);
+    const OUT_LANES : u32 = out_lane_off(N_ALL_OUT);
+    const MAX_IN_NVC: u32 = max_in_nvc();
+    const MAX_ONVC  : u32 = max_out_nvc();
+    const MAX_DS    : u32 = max_in_ds();
+    const MAX_OSS   : u32 = max_out_ss();
+    const IN_VC_W   : u32 = if MAX_IN_NVC >: 1 ? $clog2(MAX_IN_NVC) : 1;
+    const OUT_VID_W : u32 = if MAX_ONVC >: 1 ? $clog2(MAX_ONVC) : 1;
+
+    var rc_req_ready : logic             [N_ALL_IN];
+    var rc_req_valid : logic             [N_ALL_IN];
+    var rc_req_src   : logic<VC_BITS>    [N_ALL_IN];
+    var rc_req_flow  : logic<FLOW_W>     [N_ALL_IN];
+    var rc_resp      : logic<TOT_OUT_VC> [N_ALL_IN];
+    var va_req_ready : logic             [N_ALL_IN];
+    var va_req_valid : logic             [N_ALL_IN];
+    var va_req_flow  : logic<FLOW_W>     [N_ALL_IN];
+    var va_req_in_vc : logic<IN_VC_W>    [N_ALL_IN];
+    var va_req_vc_sel: logic<TOT_OUT_VC> [N_ALL_IN];
+    var va_resp      : logic<TOT_OUT_VC> [N_ALL_IN];
+    var in_block     : logic             [N_ALL_IN];
+
+    var u_sa_valid : logic             [N_ALL_IN, MAX_DS];
+    var u_sa_vc_sel: logic<TOT_OUT_VC> [N_ALL_IN, MAX_DS];
+    var u_sa_tail  : logic             [N_ALL_IN, MAX_DS];
+    var u_o_valid  : logic             [N_ALL_IN, MAX_DS];
+    var u_o_head   : logic             [N_ALL_IN, MAX_DS];
+    var u_o_tail   : logic             [N_ALL_IN, MAX_DS];
+    var u_o_payload: logic<PAYLOAD_W>  [N_ALL_IN, MAX_DS];
+    var u_o_flow   : logic<FLOW_W>     [N_ALL_IN, MAX_DS];
+    var u_o_vid    : logic<OUT_VID_W>  [N_ALL_IN, MAX_DS];
+    var u_cr       : logic<MAX_IN_NVC> [N_ALL_IN]        ;
+    var u_vf       : logic<MAX_IN_NVC> [N_ALL_IN]        ;
+
+    var sa_req_ready : logic             [IN_LANES];
+    var sa_req_valid : logic             [IN_LANES];
+    var sa_req_vc_sel: logic<TOT_OUT_VC> [IN_LANES];
+    var sa_req_tail  : logic             [IN_LANES];
+    var sw_in_valid  : logic             [IN_LANES];
+    var sw_in_head   : logic             [IN_LANES];
+    var sw_in_tail   : logic             [IN_LANES];
+    var sw_in_payload: logic<PAYLOAD_W>  [IN_LANES];
+    var sw_in_flow   : logic<FLOW_W>     [IN_LANES];
+    var sw_in_vid    : logic<OUT_VID_W>  [IN_LANES];
+
+    var sw_out_valid  : logic            [OUT_LANES];
+    var sw_out_head   : logic            [OUT_LANES];
+    var sw_out_tail   : logic            [OUT_LANES];
+    var sw_out_payload: logic<PAYLOAD_W> [OUT_LANES];
+    var sw_out_flow   : logic<FLOW_W>    [OUT_LANES];
+    var sw_out_vc     : logic<VC_BITS>   [OUT_LANES];
+    var switch_sel    : logic<IN_LANES>  [OUT_LANES];
+    var switch_sel_q  : logic<IN_LANES>  [OUT_LANES];
+
+    var u_ca        : logic<MAX_ONVC>  [N_ALL_OUT]          ;
+    var u_cs_occ    : logic<MAX_ONVC>  [N_ALL_OUT]          ;
+    var u_cs_flow   : logic<FLOW_W>    [N_ALL_OUT, MAX_ONVC];
+    var u_of_valid  : logic            [N_ALL_OUT, MAX_OSS] ;
+    var u_of_head   : logic            [N_ALL_OUT, MAX_OSS] ;
+    var u_of_tail   : logic            [N_ALL_OUT, MAX_OSS] ;
+    var u_of_payload: logic<PAYLOAD_W> [N_ALL_OUT, MAX_OSS] ;
+    var u_of_flow   : logic<FLOW_W>    [N_ALL_OUT, MAX_OSS] ;
+    var u_of_vc     : logic<VC_BITS>   [N_ALL_OUT, MAX_OSS] ;
+
+    var credit_available       : logic<TOT_OUT_VC>             ;
+    var channel_status_occupied: logic<TOT_OUT_VC>             ;
+    var channel_status_flow    : logic<FLOW_W>     [TOT_OUT_VC];
+    var out_allocs_alloc       : logic<TOT_OUT_VC>             ;
+    var out_allocs_flow        : logic<FLOW_W>     [TOT_OUT_VC];
+    var credit_alloc_alloc     : logic<TOT_OUT_VC>             ;
+    var credit_alloc_tail      : logic<TOT_OUT_VC>             ;
+
+    for i in 0..N_ALL_IN :g_in {
+        const NVC: u32 = IN_NVC[i];
+        const SS : u32 = IN_SRC_SPEEDUP[i];
+        const DS : u32 = IN_DEST_SPEEDUP[i];
+        const VO : u32 = in_vc_off(i);
+        const PLO: u32 = in_port_lane_off(i);
+
+        var sa_ready : logic             [DS];
+        var sa_valid : logic             [DS];
+        var sa_vc_sel: logic<TOT_OUT_VC> [DS];
+        var sa_tail  : logic             [DS];
+        var o_valid  : logic             [DS];
+        var o_head   : logic             [DS];
+        var o_tail   : logic             [DS];
+        var o_payload: logic<PAYLOAD_W>  [DS];
+        var o_flow   : logic<FLOW_W>     [DS];
+        var o_vid    : logic<OUT_VID_W>  [DS];
+
+        always_comb {
+            for j in 0..DS {
+                sa_ready[j] = sa_req_ready[in_lane_off(i) + j];
+            }
+        }
+
+        always_comb {
+            for j in 0..MAX_DS {
+                u_sa_valid[i][j]  = 0;
+                u_sa_vc_sel[i][j] = 0;
+                u_sa_tail[i][j]   = 0;
+                u_o_valid[i][j]   = 0;
+                u_o_head[i][j]    = 0;
+                u_o_tail[i][j]    = 0;
+                u_o_payload[i][j] = 0;
+                u_o_flow[i][j]    = 0;
+                u_o_vid[i][j]     = 0;
+            }
+            for j in 0..DS {
+                u_sa_valid[i][j]  = sa_valid[j];
+                u_sa_vc_sel[i][j] = sa_vc_sel[j];
+                u_sa_tail[i][j]   = sa_tail[j];
+                u_o_valid[i][j]   = o_valid[j];
+                u_o_head[i][j]    = o_head[j];
+                u_o_tail[i][j]    = o_tail[j];
+                u_o_payload[i][j] = o_payload[j];
+                u_o_flow[i][j]    = o_flow[j];
+                u_o_vid[i][j]     = o_vid[j];
+            }
+        }
+
+        if i <: N_IN :g_input {
+            var f_valid  : logic            [SS];
+            var f_head   : logic            [SS];
+            var f_tail   : logic            [SS];
+            var f_payload: logic<PAYLOAD_W> [SS];
+            var f_flow   : logic<FLOW_W>    [SS];
+            var f_vc     : logic<VC_BITS>   [SS];
+            var cr       : logic<NVC>           ;
+            var vf       : logic<NVC>           ;
+
+            always_comb {
+                for j in 0..SS {
+                    f_valid[j]   = in_flit_valid[PLO + j];
+                    f_head[j]    = in_flit_head[PLO + j];
+                    f_tail[j]    = in_flit_tail[PLO + j];
+                    f_payload[j] = in_flit_payload[PLO + j];
+                    f_flow[j]    = in_flit_flow[PLO + j];
+                    f_vc[j]      = in_flit_vc[PLO + j];
+                }
+                u_cr[i] = cr;
+                u_vf[i] = vf;
+            }
+
+            inst unit: InputUnit #(
+                NODE_ID     : NODE_ID             ,
+                NVC         : NVC                 ,
+                SRC_SPEEDUP : SS                  ,
+                DEST_SPEEDUP: DS                  ,
+                VC_BUF      : IN_VC_BUF[VO+:NVC]  ,
+                VC_TRAV     : IN_VC_TRAV[VO+:NVC] ,
+                USE_OQ      : IN_USE_OQ[i]        ,
+                UNIFIED     : IN_UNIFIED[i]       ,
+                ANY_FIFO    : IN_ANY_FIFO[i]      ,
+                COMBINE_RCVA: COMBINE_RCVA        ,
+                COMBINE_SAST: COMBINE_SAST        ,
+                N_OUT       : N_OUT               ,
+                N_EGRESS    : N_EGRESS            ,
+                OUT_NVC     : OUT_NVC             ,
+                TOT_OUT_VC  : TOT_OUT_VC          ,
+                VC_ALLOW    : IN_VC_ALLOW[VO+:NVC],
+                PAYLOAD_W   : PAYLOAD_W           ,
+                VC_BITS     : VC_BITS             ,
+                FLOW_W      : FLOW_W              ,
+                NODE_W      : NODE_W              ,
+                EGID_W      : EGID_W              ,
+                IN_VC_W     : IN_VC_W             ,
+                OUT_VID_W   : OUT_VID_W           ,
+            ) (
+                i_clk                                   ,
+                i_rst                                   ,
+                in_flit_valid         : f_valid         ,
+                in_flit_head          : f_head          ,
+                in_flit_tail          : f_tail          ,
+                in_flit_payload       : f_payload       ,
+                in_flit_flow          : f_flow          ,
+                in_flit_vc            : f_vc            ,
+                in_credit_return      : cr              ,
+                in_vc_free            : vf              ,
+                router_req_ready      : rc_req_ready[i] ,
+                router_req_valid      : rc_req_valid[i] ,
+                router_req_src_virt_id: rc_req_src[i]   ,
+                router_req_flow       : rc_req_flow[i]  ,
+                router_resp_vc_sel    : rc_resp[i]      ,
+                vcalloc_req_ready     : va_req_ready[i] ,
+                vcalloc_req_valid     : va_req_valid[i] ,
+                vcalloc_req_flow      : va_req_flow[i]  ,
+                vcalloc_req_in_vc     : va_req_in_vc[i] ,
+                vcalloc_req_vc_sel    : va_req_vc_sel[i],
+                vcalloc_resp_vc_sel   : va_resp[i]      ,
+                out_credit_available  : credit_available,
+                salloc_req_ready      : sa_ready        ,
+                salloc_req_valid      : sa_valid        ,
+                salloc_req_vc_sel     : sa_vc_sel       ,
+                salloc_req_tail       : sa_tail         ,
+                out_valid             : o_valid         ,
+                out_head              : o_head          ,
+                out_tail              : o_tail          ,
+                out_payload           : o_payload       ,
+                out_flow              : o_flow          ,
+                out_virt_channel      : o_vid           ,
+                blocked               : in_block[i]     ,
+            );
+        } else :g_ingress {
+            const K  : u32 = i - N_IN;
+            const FO : u32 = igf_off(K);
+            const NF : u32 = igf_off(K + 1) - igf_off(K);
+            const NFZ: u32 = if NF == 0 ? 1 : NF;
+
+            always_comb {
+                u_cr[i] = 0;
+                u_vf[i] = 0;
+            }
+
+            inst unit: IngressUnit #(
+                NODE_ID        : NODE_ID                ,
+                INGRESS_NODE_ID: K                      ,
+                VNET_ID        : INGRESS_VNET[K]        ,
+                TRAV           : IN_VC_TRAV[VO]         ,
+                NF             : NF                     ,
+                FL_EGRESS_ID   : IGF_EGRESS_ID[FO+:NFZ] ,
+                FL_EG_NODE     : IGF_EG_NODE[FO+:NFZ]   ,
+                FL_EG_NODE_ID  : IGF_EG_NODE_ID[FO+:NFZ],
+                COMBINE_RCVA   : COMBINE_RCVA           ,
+                COMBINE_SAST   : COMBINE_SAST           ,
+                N_OUT          : N_OUT                  ,
+                N_EGRESS       : N_EGRESS               ,
+                OUT_NVC        : OUT_NVC                ,
+                EGRESS_IDS     : EGRESS_IDS             ,
+                TOT_OUT_VC     : TOT_OUT_VC             ,
+                PAYLOAD_W      : PAYLOAD_W              ,
+                VC_BITS        : VC_BITS                ,
+                FLOW_W         : FLOW_W                 ,
+                VNET_W         : VNET_W                 ,
+                NODE_W         : NODE_W                 ,
+                INID_W         : INID_W                 ,
+                EGID_W         : EGID_W                 ,
+                EGRESS_ID_W    : EGRESS_ID_W            ,
+                IN_VC_W        : IN_VC_W                ,
+                OUT_VID_W      : OUT_VID_W              ,
+            ) (
+                i_clk                                       ,
+                i_rst                                       ,
+                in_ready              : ingress_ready[K]    ,
+                in_valid              : ingress_valid[K]    ,
+                in_head               : ingress_head[K]     ,
+                in_tail               : ingress_tail[K]     ,
+                in_payload            : ingress_payload[K]  ,
+                in_egress_id          : ingress_egress_id[K],
+                router_req_ready      : rc_req_ready[i]     ,
+                router_req_valid      : rc_req_valid[i]     ,
+                router_req_src_virt_id: rc_req_src[i]       ,
+                router_req_flow       : rc_req_flow[i]      ,
+                router_resp_vc_sel    : rc_resp[i]          ,
+                vcalloc_req_ready     : va_req_ready[i]     ,
+                vcalloc_req_valid     : va_req_valid[i]     ,
+                vcalloc_req_flow      : va_req_flow[i]      ,
+                vcalloc_req_in_vc     : va_req_in_vc[i]     ,
+                vcalloc_req_vc_sel    : va_req_vc_sel[i]    ,
+                vcalloc_resp_vc_sel   : va_resp[i]          ,
+                out_credit_available  : credit_available    ,
+                salloc_req_ready      : sa_ready            ,
+                salloc_req_valid      : sa_valid            ,
+                salloc_req_vc_sel     : sa_vc_sel           ,
+                salloc_req_tail       : sa_tail             ,
+                out_valid             : o_valid             ,
+                out_head              : o_head              ,
+                out_tail              : o_tail              ,
+                out_payload           : o_payload           ,
+                out_flow              : o_flow              ,
+                out_virt_channel      : o_vid               ,
+                blocked               : in_block[i]         ,
+            );
+        }
+    }
+
+    for o in 0..N_ALL_OUT :g_out {
+        const NVC: u32 = OUT_NVC[o];
+        const SS : u32 = OUT_SRC_SPEEDUP[o];
+        const VO : u32 = out_vc_off(o);
+        const LO : u32 = out_lane_off(o);
+
+        if o <: N_OUT :g_output {
+            var i_valid  : logic            [SS] ;
+            var i_head   : logic            [SS] ;
+            var i_tail   : logic            [SS] ;
+            var i_payload: logic<PAYLOAD_W> [SS] ;
+            var i_flow   : logic<FLOW_W>    [SS] ;
+            var i_vc     : logic<VC_BITS>   [SS] ;
+            var f_valid  : logic            [SS] ;
+            var f_head   : logic            [SS] ;
+            var f_tail   : logic            [SS] ;
+            var f_payload: logic<PAYLOAD_W> [SS] ;
+            var f_flow   : logic<FLOW_W>    [SS] ;
+            var f_vc     : logic<VC_BITS>   [SS] ;
+            var cr       : logic<NVC>            ;
+            var vf       : logic<NVC>            ;
+            var ca       : logic<NVC>            ;
+            var occ      : logic<NVC>            ;
+            var cs_flow  : logic<FLOW_W>    [NVC];
+            var al_alloc : logic<NVC>            ;
+            var al_flow  : logic<FLOW_W>    [NVC];
+            var ca_alloc : logic<NVC>            ;
+            var ca_tail  : logic<NVC>            ;
+
+            always_comb {
+                for j in 0..SS {
+                    i_valid[j]   = sw_out_valid[LO + j];
+                    i_head[j]    = sw_out_head[LO + j];
+                    i_tail[j]    = sw_out_tail[LO + j];
+                    i_payload[j] = sw_out_payload[LO + j];
+                    i_flow[j]    = sw_out_flow[LO + j];
+                    i_vc[j]      = sw_out_vc[LO + j];
+                }
+                for v in 0..NVC {
+                    al_alloc[v] = out_allocs_alloc[VO + v];
+                    al_flow[v]  = out_allocs_flow[VO + v];
+                    ca_alloc[v] = credit_alloc_alloc[VO + v];
+                    ca_tail[v]  = credit_alloc_tail[VO + v];
+                }
+                cr = out_credit_return[out_vc_off(o)+:NVC];
+                vf = out_vc_free[out_vc_off(o)+:NVC];
+            }
+
+            always_comb {
+                u_ca[o]     = 0;
+                u_cs_occ[o] = 0;
+                for v in 0..MAX_ONVC {
+                    u_cs_flow[o][v] = 0;
+                }
+                for v in 0..NVC {
+                    u_ca[o][v]      = ca[v];
+                    u_cs_occ[o][v]  = occ[v];
+                    u_cs_flow[o][v] = cs_flow[v];
+                }
+                for j in 0..MAX_OSS {
+                    u_of_valid[o][j]   = 0;
+                    u_of_head[o][j]    = 0;
+                    u_of_tail[o][j]    = 0;
+                    u_of_payload[o][j] = 0;
+                    u_of_flow[o][j]    = 0;
+                    u_of_vc[o][j]      = 0;
+                }
+                for j in 0..SS {
+                    u_of_valid[o][j]   = f_valid[j];
+                    u_of_head[o][j]    = f_head[j];
+                    u_of_tail[o][j]    = f_tail[j];
+                    u_of_payload[o][j] = f_payload[j];
+                    u_of_flow[o][j]    = f_flow[j];
+                    u_of_vc[o][j]      = f_vc[j];
+                }
+            }
+
+            inst unit: OutputUnit #(
+                NVC        : NVC                 ,
+                SRC_SPEEDUP: SS                  ,
+                VC_BUF     : OUT_VC_BUF[VO+:NVC] ,
+                VC_TRAV    : OUT_VC_TRAV[VO+:NVC],
+                PAYLOAD_W  : PAYLOAD_W           ,
+                VC_BITS    : VC_BITS             ,
+                FLOW_W     : FLOW_W              ,
+            ) (
+                i_clk                             ,
+                i_rst                             ,
+                in_valid               : i_valid  ,
+                in_head                : i_head   ,
+                in_tail                : i_tail   ,
+                in_payload             : i_payload,
+                in_flow                : i_flow   ,
+                in_vc                  : i_vc     ,
+                out_flit_valid         : f_valid  ,
+                out_flit_head          : f_head   ,
+                out_flit_tail          : f_tail   ,
+                out_flit_payload       : f_payload,
+                out_flit_flow          : f_flow   ,
+                out_flit_vc            : f_vc     ,
+                out_credit_return      : cr       ,
+                out_vc_free            : vf       ,
+                credit_available       : ca       ,
+                channel_status_occupied: occ      ,
+                channel_status_flow    : cs_flow  ,
+                allocs_alloc           : al_alloc ,
+                allocs_flow            : al_flow  ,
+                credit_alloc_alloc     : ca_alloc ,
+                credit_alloc_tail      : ca_tail  ,
+            );
+        } else :g_egress {
+            const K  : u32 = o - N_OUT;
+            const FO : u32 = egf_off(K);
+            const NF : u32 = egf_off(K + 1) - egf_off(K);
+            const NFZ: u32 = if NF == 0 ? 1 : NF;
+
+            var ca     : logic        ;
+            var occ    : logic        ;
+            var cs_flow: logic<FLOW_W>;
+
+            always_comb {
+                u_ca[o]     = 0;
+                u_cs_occ[o] = 0;
+                for v in 0..MAX_ONVC {
+                    u_cs_flow[o][v] = 0;
+                }
+                u_ca[o][0]      = ca;
+                u_cs_occ[o][0]  = occ;
+                u_cs_flow[o][0] = cs_flow;
+                for j in 0..MAX_OSS {
+                    u_of_valid[o][j]   = 0;
+                    u_of_head[o][j]    = 0;
+                    u_of_tail[o][j]    = 0;
+                    u_of_payload[o][j] = 0;
+                    u_of_flow[o][j]    = 0;
+                    u_of_vc[o][j]      = 0;
+                }
+            }
+
+            inst unit: EgressUnit #(
+                COUPLE_SAVA  : COUPLE_SAVA && N_ALL_IN == 1,
+                COMBINE_SAST : COMBINE_SAST                ,
+                NF           : NF                          ,
+                FL_IN_NODE   : EGF_IN_NODE[FO+:NFZ]        ,
+                FL_IN_NODE_ID: EGF_IN_NODE_ID[FO+:NFZ]     ,
+                FL_INGRESS_ID: EGF_INGRESS_ID[FO+:NFZ]     ,
+                PAYLOAD_W    : PAYLOAD_W                   ,
+                FLOW_W       : FLOW_W                      ,
+                NODE_W       : NODE_W                      ,
+                INID_W       : INID_W                      ,
+                EGID_W       : EGID_W                      ,
+                INGRESS_ID_W : INGRESS_ID_W                ,
+            ) (
+                i_clk                                          ,
+                i_rst                                          ,
+                in_valid               : sw_out_valid[LO]      ,
+                in_head                : sw_out_head[LO]       ,
+                in_tail                : sw_out_tail[LO]       ,
+                in_payload             : sw_out_payload[LO]    ,
+                in_flow                : sw_out_flow[LO]       ,
+                credit_available       : ca                    ,
+                channel_status_occupied: occ                   ,
+                channel_status_flow    : cs_flow               ,
+                allocs_alloc           : out_allocs_alloc[VO]  ,
+                allocs_flow            : out_allocs_flow[VO]   ,
+                credit_alloc_alloc     : credit_alloc_alloc[VO],
+                credit_alloc_tail      : credit_alloc_tail[VO] ,
+                out_ready              : egress_ready[K]       ,
+                out_valid              : egress_valid[K]       ,
+                out_head               : egress_head[K]        ,
+                out_tail               : egress_tail[K]        ,
+                out_ingress_id         : egress_ingress_id[K]  ,
+                out_payload            : egress_payload[K]     ,
+            );
+        }
+    }
+
+    always_comb {
+        for i in 0..N_ALL_IN {
+            for j in 0..IN_DEST_SPEEDUP[i] {
+                sa_req_valid[in_lane_off(i) + j]  = u_sa_valid[i][j];
+                sa_req_vc_sel[in_lane_off(i) + j] = u_sa_vc_sel[i][j];
+                sa_req_tail[in_lane_off(i) + j]   = u_sa_tail[i][j];
+                sw_in_valid[in_lane_off(i) + j]   = u_o_valid[i][j];
+                sw_in_head[in_lane_off(i) + j]    = u_o_head[i][j];
+                sw_in_tail[in_lane_off(i) + j]    = u_o_tail[i][j];
+                sw_in_payload[in_lane_off(i) + j] = u_o_payload[i][j];
+                sw_in_flow[in_lane_off(i) + j]    = u_o_flow[i][j];
+                sw_in_vid[in_lane_off(i) + j]     = u_o_vid[i][j];
+            }
+        }
+        in_credit_return = 0;
+        in_vc_free       = 0;
+        for i in 0..N_IN {
+            for v in 0..IN_NVC[i] {
+                in_credit_return[in_vc_off(i) + v] = u_cr[i][v];
+                in_vc_free[in_vc_off(i) + v]       = u_vf[i][v];
+            }
+        }
+        for o in 0..N_ALL_OUT {
+            for v in 0..OUT_NVC[o] {
+                credit_available[out_vc_off(o) + v]        = u_ca[o][v];
+                channel_status_occupied[out_vc_off(o) + v] = u_cs_occ[o][v];
+                channel_status_flow[out_vc_off(o) + v]     = u_cs_flow[o][v];
+            }
+        }
+        for j in 0..(if OUT_PORT_LANES == 0 ? 1 : OUT_PORT_LANES) {
+            out_flit_valid[j]   = 0;
+            out_flit_head[j]    = 0;
+            out_flit_tail[j]    = 0;
+            out_flit_payload[j] = 0;
+            out_flit_flow[j]    = 0;
+            out_flit_vc[j]      = 0;
+        }
+        for o in 0..N_OUT {
+            for j in 0..OUT_SRC_SPEEDUP[o] {
+                out_flit_valid[out_lane_off(o) + j]   = u_of_valid[o][j];
+                out_flit_head[out_lane_off(o) + j]    = u_of_head[o][j];
+                out_flit_tail[out_lane_off(o) + j]    = u_of_tail[o][j];
+                out_flit_payload[out_lane_off(o) + j] = u_of_payload[o][j];
+                out_flit_flow[out_lane_off(o) + j]    = u_of_flow[o][j];
+                out_flit_vc[out_lane_off(o) + j]      = u_of_vc[o][j];
+            }
+        }
+    }
+
+    inst route_computer: RouteComputer #(
+        N_ALL_IN  : N_ALL_IN  ,
+        N_OUT     : N_OUT     ,
+        TOT_OUT_VC: TOT_OUT_VC,
+        VC_BITS   : VC_BITS   ,
+        FLOW_W    : FLOW_W    ,
+        RT_N      : RT_N      ,
+        RT_IN     : RT_IN     ,
+        RT_VC     : RT_VC     ,
+        RT_FLOW   : RT_FLOW   ,
+        RT_OUT    : RT_OUT    ,
+    ) (
+        req_ready      : rc_req_ready,
+        req_valid      : rc_req_valid,
+        req_src_virt_id: rc_req_src  ,
+        req_flow       : rc_req_flow ,
+        resp_vc_sel    : rc_resp     ,
+    );
+
+    if VCA_TYPE <: 2 :g_single {
+        inst vc_allocator: SingleVCAllocator #(
+            POLICY    : VCA_TYPE  ,
+            N_ALL_IN  : N_ALL_IN  ,
+            TOT_OUT_VC: TOT_OUT_VC,
+            FLOW_W    : FLOW_W    ,
+            IN_VC_W   : IN_VC_W   ,
+            NPRIOS    : NPRIOS    ,
+            PRIO      : PRIO      ,
+        ) (
+            i_clk                                           ,
+            i_rst                                           ,
+            req_ready              : va_req_ready           ,
+            req_valid              : va_req_valid           ,
+            req_flow               : va_req_flow            ,
+            req_in_vc              : va_req_in_vc           ,
+            req_vc_sel             : va_req_vc_sel          ,
+            resp_vc_sel            : va_resp                ,
+            channel_status_occupied: channel_status_occupied,
+            out_allocs_alloc       : out_allocs_alloc       ,
+            out_allocs_flow        : out_allocs_flow        ,
+        );
+    } else :g_multi {
+        inst vc_allocator: MultiVCAllocator #(
+            POLICY    : VCA_TYPE - 2,
+            N_ALL_IN  : N_ALL_IN    ,
+            TOT_OUT_VC: TOT_OUT_VC  ,
+            FLOW_W    : FLOW_W      ,
+            IN_VC_W   : IN_VC_W     ,
+        ) (
+            i_clk                                           ,
+            i_rst                                           ,
+            req_ready              : va_req_ready           ,
+            req_valid              : va_req_valid           ,
+            req_flow               : va_req_flow            ,
+            req_in_vc              : va_req_in_vc           ,
+            req_vc_sel             : va_req_vc_sel          ,
+            resp_vc_sel            : va_resp                ,
+            channel_status_occupied: channel_status_occupied,
+            out_allocs_alloc       : out_allocs_alloc       ,
+            out_allocs_flow        : out_allocs_flow        ,
+        );
+    }
+
+    inst switch_allocator: SwitchAllocator #(
+        N_ALL_OUT      : N_ALL_OUT      ,
+        OUT_NVC        : OUT_NVC        ,
+        OUT_SRC_SPEEDUP: OUT_SRC_SPEEDUP,
+        TOT_OUT_VC     : TOT_OUT_VC     ,
+        IN_LANES       : IN_LANES       ,
+        OUT_LANES      : OUT_LANES      ,
+    ) (
+        i_clk                                 ,
+        i_rst                                 ,
+        req_ready         : sa_req_ready      ,
+        req_valid         : sa_req_valid      ,
+        req_vc_sel        : sa_req_vc_sel     ,
+        req_tail          : sa_req_tail       ,
+        credit_alloc_alloc: credit_alloc_alloc,
+        credit_alloc_tail : credit_alloc_tail ,
+        switch_sel        : switch_sel        ,
+    );
+
+    if COMBINE_SAST :g_sast {
+        always_comb {
+            for k in 0..OUT_LANES {
+                switch_sel_q[k] = switch_sel[k];
+            }
+        }
+    } else :g_sel_reg {
+        always_ff (i_clk) {
+            for k in 0..OUT_LANES {
+                switch_sel_q[k] = switch_sel[k];
+            }
+        }
+    }
+
+    inst switch_unit: Switch #(
+        IN_LANES : IN_LANES ,
+        OUT_LANES: OUT_LANES,
+        PAYLOAD_W: PAYLOAD_W,
+        FLOW_W   : FLOW_W   ,
+        VC_BITS  : VC_BITS  ,
+        OUT_VID_W: OUT_VID_W,
+    ) (
+        in_valid       : sw_in_valid   ,
+        in_head        : sw_in_head    ,
+        in_tail        : sw_in_tail    ,
+        in_payload     : sw_in_payload ,
+        in_flow        : sw_in_flow    ,
+        in_virt_channel: sw_in_vid     ,
+        out_valid      : sw_out_valid  ,
+        out_head       : sw_out_head   ,
+        out_tail       : sw_out_tail   ,
+        out_payload    : sw_out_payload,
+        out_flow       : sw_out_flow   ,
+        out_vc         : sw_out_vc     ,
+        sel            : switch_sel_q  ,
+    );
+
+    if HAS_CTRL :g_ctrl {
+        inst ctrl: RouterControlUnit #(
+            N_ALL_IN       : N_ALL_IN       ,
+            IN_DEST_SPEEDUP: IN_DEST_SPEEDUP,
+            IN_LANES       : IN_LANES       ,
+        ) (
+            i_clk                   ,
+            i_rst                   ,
+            ctrl_enable             ,
+            ctrl_write              ,
+            ctrl_addr               ,
+            ctrl_wdata              ,
+            ctrl_rdata              ,
+            in_block                ,
+            in_fire    : sw_in_valid,
+        );
+    } else :g_no_ctrl {
+        assign ctrl_rdata = 0;
+        always_comb {
+            for i in 0..N_ALL_IN {
+                in_block[i] = 0;
+            }
+        }
+    }
+}

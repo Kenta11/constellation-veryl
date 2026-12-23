@@ -1,0 +1,348 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module IngressUnit #(
+    param NODE_ID        : u32                                      = 0                             ,
+    param INGRESS_NODE_ID: u32                                      = 0                             ,
+    param VNET_ID        : u32                                      = 0                             ,
+    param TRAV           : bit                                      = 1                             ,
+    param NF             : u32                                      = 0                             ,
+    param FL_EGRESS_ID   : bit<if NF == 0 ? 1 : NF, 32>             = 0                             ,
+    param FL_EG_NODE     : bit<if NF == 0 ? 1 : NF, 32>             = 0                             ,
+    param FL_EG_NODE_ID  : bit<if NF == 0 ? 1 : NF, 32>             = 0                             ,
+    param COMBINE_RCVA   : bit                                      = 0                             ,
+    param COMBINE_SAST   : bit                                      = 0                             ,
+    param N_OUT          : u32                                      = 1                             ,
+    param N_EGRESS       : u32                                      = 0                             ,
+    param OUT_NVC        : bit<N_OUT + N_EGRESS, 8>                 = {8'd1 repeat N_OUT + N_EGRESS},
+    param EGRESS_IDS     : bit<if N_EGRESS == 0 ? 1 : N_EGRESS, 32> = 0                             ,
+    param TOT_OUT_VC     : u32                                      = 1                             ,
+    param PAYLOAD_W      : u32                                      = 64                            ,
+    param VC_BITS        : u32                                      = 1                             ,
+    param FLOW_W         : u32                                      = 4                             ,
+    param VNET_W         : u32                                      = 1                             ,
+    param NODE_W         : u32                                      = 1                             ,
+    param INID_W         : u32                                      = 1                             ,
+    param EGID_W         : u32                                      = 1                             ,
+    param EGRESS_ID_W    : u32                                      = 1                             ,
+    param IN_VC_W        : u32                                      = 1                             ,
+    param OUT_VID_W      : u32                                      = 1                             ,
+) (
+    i_clk                 : input  clock                 ,
+    i_rst                 : input  reset                 ,
+    in_ready              : output logic                 ,
+    in_valid              : input  logic                 ,
+    in_head               : input  logic                 ,
+    in_tail               : input  logic                 ,
+    in_payload            : input  logic<PAYLOAD_W>      ,
+    in_egress_id          : input  logic<EGRESS_ID_W>    ,
+    router_req_ready      : input  logic                 ,
+    router_req_valid      : output logic                 ,
+    router_req_src_virt_id: output logic<VC_BITS>        ,
+    router_req_flow       : output logic<FLOW_W>         ,
+    router_resp_vc_sel    : input  logic<TOT_OUT_VC>     ,
+    vcalloc_req_ready     : input  logic                 ,
+    vcalloc_req_valid     : output logic                 ,
+    vcalloc_req_flow      : output logic<FLOW_W>         ,
+    vcalloc_req_in_vc     : output logic<IN_VC_W>        ,
+    vcalloc_req_vc_sel    : output logic<TOT_OUT_VC>     ,
+    vcalloc_resp_vc_sel   : input  logic<TOT_OUT_VC>     ,
+    out_credit_available  : input  logic<TOT_OUT_VC>     ,
+    salloc_req_ready      : input  logic              [1],
+    salloc_req_valid      : output logic              [1],
+    salloc_req_vc_sel     : output logic<TOT_OUT_VC>  [1],
+    salloc_req_tail       : output logic              [1],
+    out_valid             : output logic              [1],
+    out_head              : output logic              [1],
+    out_tail              : output logic              [1],
+    out_payload           : output logic<PAYLOAD_W>   [1],
+    out_flow              : output logic<FLOW_W>      [1],
+    out_virt_channel      : output logic<OUT_VID_W>   [1],
+    blocked               : input  logic                 ,
+) {
+    const N_ALL_OUT: u32 = N_OUT + N_EGRESS;
+    const FW       : u32 = 2 + PAYLOAD_W + FLOW_W;
+
+    function out_off (
+        o: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_OUT {
+            if k <: o {
+                s += OUT_NVC[k];
+            }
+        }
+        return s;
+    }
+
+    var enq_flow  : logic<FLOW_W>;
+    var eg_node   : logic<NODE_W>;
+    var eg_node_id: logic<EGID_W>;
+    var at_dest   : logic        ;
+    var in_fire   : logic        ;
+    var rr_fire   : logic        ;
+
+    var rb_enq_ready: logic    ;
+    var rb_enq_valid: logic    ;
+    var rb_deq_ready: logic    ;
+    var rb_deq_valid: logic    ;
+    var rb_deq_bits : logic<FW>;
+    var rb_deq_fire : logic    ;
+
+    var rq_enq_ready: logic            ;
+    var rq_enq_valid: logic            ;
+    var rq_enq_bits : logic<TOT_OUT_VC>;
+    var rq_deq_ready: logic            ;
+    var rq_deq_valid: logic            ;
+    var rq_deq_bits : logic<TOT_OUT_VC>;
+
+    var vb_enq_ready: logic    ;
+    var vb_enq_valid: logic    ;
+    var vb_deq_ready: logic    ;
+    var vb_deq_valid: logic    ;
+    var vb_deq_bits : logic<FW>;
+    var vb_deq_fire : logic    ;
+
+    var vq_enq_ready: logic            ;
+    var vq_enq_valid: logic            ;
+    var vq_deq_ready: logic            ;
+    var vq_deq_valid: logic            ;
+    var vq_deq_bits : logic<TOT_OUT_VC>;
+
+    var rb_head     : logic           ;
+    var rb_tail     : logic           ;
+    var vb_tail     : logic           ;
+    var c           : logic           ;
+    var chan_oh     : logic<N_ALL_OUT>;
+    var chan_vid    : logic<OUT_VID_W>;
+    var vcalloc_fire: logic           ;
+
+    var ob_valid  : logic           ;
+    var ob_head   : logic           ;
+    var ob_tail   : logic           ;
+    var ob_payload: logic<PAYLOAD_W>;
+    var ob_flow   : logic<FLOW_W>   ;
+    var ob_vid    : logic<OUT_VID_W>;
+
+    inst route_buffer: Queue #(
+        WIDTH  : FW,
+        ENTRIES: 2 ,
+    ) (
+        i_clk                                              ,
+        i_rst                                              ,
+        enq_ready: rb_enq_ready                            ,
+        enq_valid: rb_enq_valid                            ,
+        enq_bits : {in_head, in_tail, in_payload, enq_flow},
+        deq_ready: rb_deq_ready                            ,
+        deq_valid: rb_deq_valid                            ,
+        deq_bits : rb_deq_bits                             ,
+        count    : _                                       ,
+    );
+
+    inst route_q: Queue #(
+        WIDTH  : TOT_OUT_VC  ,
+        ENTRIES: 2           ,
+        FLOW   : COMBINE_RCVA,
+    ) (
+        i_clk                  ,
+        i_rst                  ,
+        enq_ready: rq_enq_ready,
+        enq_valid: rq_enq_valid,
+        enq_bits : rq_enq_bits ,
+        deq_ready: rq_deq_ready,
+        deq_valid: rq_deq_valid,
+        deq_bits : rq_deq_bits ,
+        count    : _           ,
+    );
+
+    inst vcalloc_buffer: Queue #(
+        WIDTH  : FW,
+        ENTRIES: 2 ,
+    ) (
+        i_clk                  ,
+        i_rst                  ,
+        enq_ready: vb_enq_ready,
+        enq_valid: vb_enq_valid,
+        enq_bits : rb_deq_bits ,
+        deq_ready: vb_deq_ready,
+        deq_valid: vb_deq_valid,
+        deq_bits : vb_deq_bits ,
+        count    : _           ,
+    );
+
+    inst vcalloc_q: Queue #(
+        WIDTH  : TOT_OUT_VC,
+        ENTRIES: 1         ,
+        PIPE   : 1         ,
+    ) (
+        i_clk                         ,
+        i_rst                         ,
+        enq_ready: vq_enq_ready       ,
+        enq_valid: vq_enq_valid       ,
+        enq_bits : vcalloc_resp_vc_sel,
+        deq_ready: vq_deq_ready       ,
+        deq_valid: vq_deq_valid       ,
+        deq_bits : vq_deq_bits        ,
+        count    : _                  ,
+    );
+
+    always_comb {
+        eg_node    = 0;
+        eg_node_id = 0;
+        for f in 0..NF {
+            if NF == 1 || FL_EGRESS_ID[f] == in_egress_id {
+                eg_node    |= FL_EG_NODE[f];
+                eg_node_id |= FL_EG_NODE_ID[f];
+            }
+        }
+        if NF == 0 {
+            enq_flow = 0;
+        } else {
+            enq_flow = {VNET_ID as VNET_W, NODE_ID as NODE_W, INGRESS_NODE_ID as INID_W, eg_node, eg_node_id};
+        }
+        at_dest = enq_flow[EGID_W + NODE_W - 1:EGID_W] == NODE_ID;
+
+        router_req_src_virt_id = 0;
+        router_req_flow        = enq_flow;
+        rb_enq_valid           = in_valid && (router_req_ready || !in_head || at_dest);
+        router_req_valid       = in_valid && rb_enq_ready && in_head && !at_dest;
+        in_ready               = rb_enq_ready && (router_req_ready || !in_head || at_dest);
+        if !TRAV {
+            in_ready               = 0;
+            router_req_valid       = 0;
+            router_req_src_virt_id = 0;
+            router_req_flow        = 0;
+        }
+        in_fire = in_valid && in_ready;
+        rr_fire = router_req_valid && router_req_ready;
+
+        rq_enq_valid = rr_fire;
+        rq_enq_bits  = router_resp_vc_sel;
+        if in_fire && in_head && at_dest {
+            rq_enq_valid = 1;
+            rq_enq_bits  = 0;
+            for o in 0..N_EGRESS {
+                if EGRESS_IDS[o] == in_egress_id {
+                    rq_enq_bits[out_off(N_OUT + o)] = 1;
+                }
+            }
+        }
+
+        rb_head = rb_deq_bits[FW - 1];
+        rb_tail = rb_deq_bits[FW - 2];
+
+        vcalloc_req_vc_sel = rq_deq_bits;
+        vcalloc_req_flow   = rb_deq_bits[FLOW_W - 1:0];
+        vcalloc_req_in_vc  = 0;
+        vb_enq_valid       = rb_deq_valid && (rq_deq_valid || !rb_head) && (vcalloc_req_ready || !rb_head);
+        vcalloc_req_valid  = rb_deq_valid && rq_deq_valid && rb_head && vb_enq_ready && vq_enq_ready;
+        rb_deq_ready       = vb_enq_ready && (rq_deq_valid || !rb_head) && (vcalloc_req_ready || !rb_head)
+            && (vq_enq_ready || !rb_head);
+        if !TRAV {
+            vcalloc_req_valid  = 0;
+            vcalloc_req_vc_sel = 0;
+            vcalloc_req_flow   = 0;
+            vcalloc_req_in_vc  = 0;
+        }
+        rb_deq_fire  = rb_deq_valid && rb_deq_ready;
+        rq_deq_ready = rb_deq_fire && rb_tail;
+        vcalloc_fire = vcalloc_req_valid && vcalloc_req_ready;
+        vq_enq_valid = vcalloc_fire;
+
+        vb_tail              = vb_deq_bits[FW - 2];
+        c                    = |(vq_deq_bits & out_credit_available);
+        salloc_req_vc_sel[0] = vq_deq_bits;
+        salloc_req_tail[0]   = vb_tail;
+        salloc_req_valid[0]  = vb_deq_valid && vq_deq_valid && c && !blocked;
+        vb_deq_ready         = salloc_req_ready[0] && vq_deq_valid && c && !blocked;
+        if !TRAV {
+            salloc_req_valid[0]  = 0;
+            salloc_req_vc_sel[0] = 0;
+            salloc_req_tail[0]   = 0;
+        }
+        vb_deq_fire  = vb_deq_valid && vb_deq_ready;
+        vq_deq_ready = vb_tail && vb_deq_fire;
+
+        chan_vid = 0;
+        for o in 0..N_ALL_OUT {
+            chan_oh[o] = 0;
+            for v in 0..OUT_NVC[o] {
+                chan_oh[o] |= vq_deq_bits[out_off(o) + v];
+            }
+        }
+        for o in 0..N_ALL_OUT {
+            if N_ALL_OUT == 1 || chan_oh[o] {
+                for v in 0..OUT_NVC[o] {
+                    if vq_deq_bits[out_off(o) + v] {
+                        chan_vid |= v;
+                    }
+                }
+            }
+        }
+    }
+
+    if COMBINE_SAST :g_sast {
+        always_comb {
+            ob_valid   = vb_deq_fire;
+            ob_head    = vb_deq_bits[FW - 1];
+            ob_tail    = vb_deq_bits[FW - 2];
+            ob_payload = vb_deq_bits[FW - 3:FLOW_W];
+            ob_flow    = vb_deq_bits[FLOW_W - 1:0];
+            ob_vid     = chan_vid;
+        }
+    } else :g_reg {
+        always_ff (i_clk) {
+            ob_valid   = vb_deq_fire;
+            ob_head    = vb_deq_bits[FW - 1];
+            ob_tail    = vb_deq_bits[FW - 2];
+            ob_payload = vb_deq_bits[FW - 3:FLOW_W];
+            ob_flow    = vb_deq_bits[FLOW_W - 1:0];
+            ob_vid     = chan_vid;
+        }
+    }
+
+    always_comb {
+        out_valid[0]        = ob_valid;
+        out_head[0]         = ob_head;
+        out_tail[0]         = ob_tail;
+        out_payload[0]      = ob_payload;
+        out_flow[0]         = ob_flow;
+        out_virt_channel[0] = ob_vid;
+        if !TRAV {
+            out_valid[0]        = 0;
+            out_head[0]         = 0;
+            out_tail[0]         = 0;
+            out_payload[0]      = 0;
+            out_flow[0]         = 0;
+            out_virt_channel[0] = 0;
+        }
+    }
+}

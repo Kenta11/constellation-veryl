@@ -1,0 +1,129 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module MultiVCAllocator #(
+    param POLICY    : u32 = 0,
+    param N_ALL_IN  : u32 = 1,
+    param TOT_OUT_VC: u32 = 1,
+    param FLOW_W    : u32 = 4,
+    param IN_VC_W   : u32 = 1,
+) (
+    i_clk                  : input  clock                         ,
+    i_rst                  : input  reset                         ,
+    req_ready              : output logic             [N_ALL_IN]  ,
+    req_valid              : input  logic             [N_ALL_IN]  ,
+    req_flow               : input  logic<FLOW_W>     [N_ALL_IN]  ,
+    req_in_vc              : input  logic<IN_VC_W>    [N_ALL_IN]  ,
+    req_vc_sel             : input  logic<TOT_OUT_VC> [N_ALL_IN]  ,
+    resp_vc_sel            : output logic<TOT_OUT_VC> [N_ALL_IN]  ,
+    channel_status_occupied: input  logic<TOT_OUT_VC>             ,
+    out_allocs_alloc       : output logic<TOT_OUT_VC>             ,
+    out_allocs_flow        : output logic<FLOW_W>     [TOT_OUT_VC],
+) {
+    var in_sel    : logic<TOT_OUT_VC> [N_ALL_IN]  ;
+    var in_allocs : logic<TOT_OUT_VC> [N_ALL_IN]  ;
+    var in_fire   : logic             [N_ALL_IN]  ;
+    var out_reqs  : logic<N_ALL_IN>   [TOT_OUT_VC];
+    var out_sel   : logic<N_ALL_IN>   [TOT_OUT_VC];
+    var out_allocs: logic<N_ALL_IN>   [TOT_OUT_VC];
+
+    for i in 0..N_ALL_IN :g_in {
+        if POLICY == 1 :g_pim {
+            inst policy: PIMPolicy #(
+                W: TOT_OUT_VC,
+            ) (
+                i_clk                ,
+                i_rst                ,
+                in_req: req_vc_sel[i],
+                sel   : in_sel[i]    ,
+            );
+        } else :g_islip {
+            inst policy: ISLIPPolicy #(
+                W: TOT_OUT_VC,
+            ) (
+                i_clk                ,
+                i_rst                ,
+                in_req: req_vc_sel[i],
+                fire  : in_fire[i]   ,
+                sel   : in_sel[i]    ,
+            );
+        }
+    }
+
+    for k in 0..TOT_OUT_VC :g_out {
+        if POLICY == 1 :g_pim {
+            inst policy: PIMPolicy #(
+                W: N_ALL_IN,
+            ) (
+                i_clk              ,
+                i_rst              ,
+                in_req: out_reqs[k],
+                sel   : out_sel[k] ,
+            );
+        } else :g_islip {
+            inst policy: ISLIPPolicy #(
+                W: N_ALL_IN,
+            ) (
+                i_clk                      ,
+                i_rst                      ,
+                in_req: out_reqs[k]        ,
+                fire  : out_allocs_alloc[k],
+                sel   : out_sel[k]         ,
+            );
+        }
+    }
+
+    always_comb {
+        for i in 0..N_ALL_IN {
+            in_allocs[i] = if req_valid[i] ? in_sel[i] : 0;
+        }
+        for k in 0..TOT_OUT_VC {
+            for i in 0..N_ALL_IN {
+                out_reqs[k][i] = in_allocs[i][k];
+            }
+            out_allocs[k]       = if !channel_status_occupied[k] ? out_sel[k] : 0;
+            out_allocs_alloc[k] = |out_reqs[k] && !channel_status_occupied[k];
+            out_allocs_flow[k]  = 0;
+            for i in 0..N_ALL_IN {
+                if N_ALL_IN == 1 || out_allocs[k][i] {
+                    out_allocs_flow[k] |= req_flow[i];
+                }
+            }
+        }
+        for i in 0..N_ALL_IN {
+            req_ready[i] = 0;
+            for k in 0..TOT_OUT_VC {
+                resp_vc_sel[i][k] = out_allocs[k][i];
+                req_ready[i]      = req_ready[i] || out_allocs[k][i];
+            }
+            in_fire[i] = req_valid[i] && req_ready[i];
+        }
+    }
+}

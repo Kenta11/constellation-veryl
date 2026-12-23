@@ -1,0 +1,510 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module InputUnit #(
+    param NODE_ID     : u32                      = 0                             ,
+    param NVC         : u32                      = 1                             ,
+    param SRC_SPEEDUP : u32                      = 1                             ,
+    param DEST_SPEEDUP: u32                      = 1                             ,
+    param VC_BUF      : bit<NVC, 8>              = {8'd1 repeat NVC}             ,
+    param VC_TRAV     : bit<NVC>                 = '1                            ,
+    param USE_OQ      : bit                      = 1                             ,
+    param UNIFIED     : bit                      = 1                             ,
+    param ANY_FIFO    : bit                      = 0                             ,
+    param COMBINE_RCVA: bit                      = 0                             ,
+    param COMBINE_SAST: bit                      = 0                             ,
+    param N_OUT       : u32                      = 1                             ,
+    param N_EGRESS    : u32                      = 0                             ,
+    param OUT_NVC     : bit<N_OUT + N_EGRESS, 8> = {8'd1 repeat N_OUT + N_EGRESS},
+    param TOT_OUT_VC  : u32                      = 1                             ,
+    param VC_ALLOW    : bit<NVC, TOT_OUT_VC>     = '1                            ,
+    param PAYLOAD_W   : u32                      = 64                            ,
+    param VC_BITS     : u32                      = 1                             ,
+    param FLOW_W      : u32                      = 4                             ,
+    param NODE_W      : u32                      = 1                             ,
+    param EGID_W      : u32                      = 1                             ,
+    param IN_VC_W     : u32                      = 1                             ,
+    param OUT_VID_W   : u32                      = 1                             ,
+) (
+    i_clk                 : input  clock                           ,
+    i_rst                 : input  reset                           ,
+    in_flit_valid         : input  logic             [SRC_SPEEDUP] ,
+    in_flit_head          : input  logic             [SRC_SPEEDUP] ,
+    in_flit_tail          : input  logic             [SRC_SPEEDUP] ,
+    in_flit_payload       : input  logic<PAYLOAD_W>  [SRC_SPEEDUP] ,
+    in_flit_flow          : input  logic<FLOW_W>     [SRC_SPEEDUP] ,
+    in_flit_vc            : input  logic<VC_BITS>    [SRC_SPEEDUP] ,
+    in_credit_return      : output logic<NVC>                      ,
+    in_vc_free            : output logic<NVC>                      ,
+    router_req_ready      : input  logic                           ,
+    router_req_valid      : output logic                           ,
+    router_req_src_virt_id: output logic<VC_BITS>                  ,
+    router_req_flow       : output logic<FLOW_W>                   ,
+    router_resp_vc_sel    : input  logic<TOT_OUT_VC>               ,
+    vcalloc_req_ready     : input  logic                           ,
+    vcalloc_req_valid     : output logic                           ,
+    vcalloc_req_flow      : output logic<FLOW_W>                   ,
+    vcalloc_req_in_vc     : output logic<IN_VC_W>                  ,
+    vcalloc_req_vc_sel    : output logic<TOT_OUT_VC>               ,
+    vcalloc_resp_vc_sel   : input  logic<TOT_OUT_VC>               ,
+    out_credit_available  : input  logic<TOT_OUT_VC>               ,
+    salloc_req_ready      : input  logic             [DEST_SPEEDUP],
+    salloc_req_valid      : output logic             [DEST_SPEEDUP],
+    salloc_req_vc_sel     : output logic<TOT_OUT_VC> [DEST_SPEEDUP],
+    salloc_req_tail       : output logic             [DEST_SPEEDUP],
+    out_valid             : output logic             [DEST_SPEEDUP],
+    out_head              : output logic             [DEST_SPEEDUP],
+    out_tail              : output logic             [DEST_SPEEDUP],
+    out_payload           : output logic<PAYLOAD_W>  [DEST_SPEEDUP],
+    out_flow              : output logic<FLOW_W>     [DEST_SPEEDUP],
+    out_virt_channel      : output logic<OUT_VID_W>  [DEST_SPEEDUP],
+    blocked               : input  logic                           ,
+) {
+    const N_ALL_OUT: u32 = N_OUT + N_EGRESS;
+    const G_I      : u32 = 0;
+    const G_R      : u32 = 1;
+    const G_V      : u32 = 2;
+    const G_A      : u32 = 3;
+
+    function out_off (
+        o: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_OUT {
+            if k <: o {
+                s += OUT_NVC[k];
+            }
+        }
+        return s;
+    }
+
+    var deq_ready  : logic            [NVC];
+    var deq_valid  : logic            [NVC];
+    var deq_head   : logic            [NVC];
+    var deq_tail   : logic            [NVC];
+    var deq_payload: logic<PAYLOAD_W> [NVC];
+
+    inst input_buffer: InputBuffer #(
+        NVC           ,
+        SRC_SPEEDUP   ,
+        DEST_SPEEDUP  ,
+        VC_BUF        ,
+        VC_TRAV       ,
+        USE_OQ        ,
+        UNIFIED       ,
+        PAYLOAD_W     ,
+        VC_BITS       ,
+    ) (
+        i_clk                       ,
+        i_rst                       ,
+        enq_valid  : in_flit_valid  ,
+        enq_head   : in_flit_head   ,
+        enq_tail   : in_flit_tail   ,
+        enq_payload: in_flit_payload,
+        enq_vc     : in_flit_vc     ,
+        deq_ready                   ,
+        deq_valid                   ,
+        deq_head                    ,
+        deq_tail                    ,
+        deq_payload                 ,
+    );
+
+    var g          : logic<3>          [NVC];
+    var vc_sel     : logic<TOT_OUT_VC> [NVC];
+    var flow       : logic<FLOW_W>     [NVC];
+    var fifo_deps  : logic<NVC>        [NVC];
+    var g_n        : logic<3>          [NVC];
+    var vc_sel_n   : logic<TOT_OUT_VC> [NVC];
+    var flow_n     : logic<FLOW_W>     [NVC];
+    var fifo_deps_n: logic<NVC>        [NVC];
+    var mask       : logic<NVC>             ;
+    var mask_n     : logic<NVC>             ;
+
+    var ra_in_ready: logic                   [NVC];
+    var ra_in_valid: logic                   [NVC];
+    var ra_in_bits : logic<FLOW_W + VC_BITS> [NVC];
+    var ra_out_bits: logic<FLOW_W + VC_BITS>      ;
+    var ra_in_fire : logic                   [NVC];
+
+    inst route_arbiter: Arbiter #(
+        N    : NVC             ,
+        WIDTH: FLOW_W + VC_BITS,
+    ) (
+        in_ready : ra_in_ready     ,
+        in_valid : ra_in_valid     ,
+        in_bits  : ra_in_bits      ,
+        out_ready: router_req_ready,
+        out_valid: router_req_valid,
+        out_bits : ra_out_bits     ,
+        chosen   : _               ,
+    );
+
+    assign router_req_flow        = ra_out_bits[FLOW_W + VC_BITS - 1:VC_BITS];
+    assign router_req_src_virt_id = ra_out_bits[VC_BITS - 1:0];
+
+    var sa_in_ready  : logic             [NVC]         ;
+    var sa_in_valid  : logic             [NVC]         ;
+    var sa_in_vc_sel : logic<TOT_OUT_VC> [NVC]         ;
+    var sa_in_tail   : logic             [NVC]         ;
+    var sa_out_ready : logic             [DEST_SPEEDUP];
+    var sa_out_valid : logic             [DEST_SPEEDUP];
+    var sa_out_vc_sel: logic<TOT_OUT_VC> [DEST_SPEEDUP];
+    var sa_out_tail  : logic             [DEST_SPEEDUP];
+    var sa_chosen_oh : logic<NVC>        [DEST_SPEEDUP];
+    var sa_out_fire  : logic             [DEST_SPEEDUP];
+
+    inst salloc_arb: SwitchArbiter #(
+        IN_N : NVC         ,
+        OUT_N: DEST_SPEEDUP,
+        VW   : TOT_OUT_VC  ,
+    ) (
+        i_clk                    ,
+        i_rst                    ,
+        in_ready  : sa_in_ready  ,
+        in_valid  : sa_in_valid  ,
+        in_vc_sel : sa_in_vc_sel ,
+        in_tail   : sa_in_tail   ,
+        out_ready : sa_out_ready ,
+        out_valid : sa_out_valid ,
+        out_vc_sel: sa_out_vc_sel,
+        out_tail  : sa_out_tail  ,
+        chosen_oh : sa_chosen_oh ,
+    );
+
+    var router_req_fire : logic                  ;
+    var vcalloc_vals    : logic<NVC>             ;
+    var vcalloc_reqs_sel: logic<TOT_OUT_VC> [NVC];
+    var vcalloc_full    : logic<2 * NVC>         ;
+    var vcalloc_filter  : logic<2 * NVC>         ;
+    var vcalloc_sel     : logic<NVC>             ;
+    var vcalloc_fire    : logic                  ;
+    var idle_mask       : logic<NVC>             ;
+    var lane_id         : logic<VC_BITS>         ;
+    var at_dest         : logic                  ;
+    var deps            : logic<NVC>             ;
+    var credit_ok       : logic                  ;
+
+    var so_valid   : logic             [DEST_SPEEDUP];
+    var so_out_vid : logic<OUT_VID_W>  [DEST_SPEEDUP];
+    var so_head    : logic             [DEST_SPEEDUP];
+    var so_tail    : logic             [DEST_SPEEDUP];
+    var so_payload : logic<PAYLOAD_W>  [DEST_SPEEDUP];
+    var so_flow    : logic<FLOW_W>     [DEST_SPEEDUP];
+    var sn_valid   : logic             [DEST_SPEEDUP];
+    var sn_out_vid : logic<OUT_VID_W>  [DEST_SPEEDUP];
+    var sn_head    : logic             [DEST_SPEEDUP];
+    var sn_tail    : logic             [DEST_SPEEDUP];
+    var sn_payload : logic<PAYLOAD_W>  [DEST_SPEEDUP];
+    var sn_flow    : logic<FLOW_W>     [DEST_SPEEDUP];
+    var lane_vc_sel: logic<TOT_OUT_VC>               ;
+    var chan_oh    : logic<N_ALL_OUT>                ;
+    var chan_vid   : logic<OUT_VID_W>                ;
+    var sel_tail   : logic                           ;
+
+    always_comb {
+        for idx in 0..NVC {
+            if VC_TRAV[idx] {
+                ra_in_valid[idx] = g[idx] == G_R;
+                ra_in_bits[idx]  = {flow[idx], idx as VC_BITS};
+            } else {
+                ra_in_valid[idx] = 0;
+                ra_in_bits[idx]  = 0;
+            }
+            ra_in_fire[idx] = ra_in_valid[idx] && ra_in_ready[idx];
+        }
+        router_req_fire = router_req_valid && router_req_ready;
+
+        for idx in 0..NVC {
+            if VC_TRAV[idx] {
+                vcalloc_vals[idx]     = g[idx] == G_V && (!ANY_FIFO || fifo_deps[idx] == 0);
+                vcalloc_reqs_sel[idx] = vc_sel[idx];
+                if COMBINE_RCVA && ra_in_fire[idx] {
+                    vcalloc_vals[idx]     = 1;
+                    vcalloc_reqs_sel[idx] = router_resp_vc_sel;
+                }
+            } else {
+                vcalloc_vals[idx]     = 0;
+                vcalloc_reqs_sel[idx] = 0;
+            }
+        }
+        vcalloc_full   = {vcalloc_vals, vcalloc_vals & ~mask};
+        vcalloc_filter = vcalloc_full & (~vcalloc_full + 1);
+        vcalloc_sel    = vcalloc_filter[NVC - 1:0] | (vcalloc_filter >> NVC);
+
+        vcalloc_req_valid  = |vcalloc_vals;
+        vcalloc_req_vc_sel = 0;
+        vcalloc_req_flow   = 0;
+        vcalloc_req_in_vc  = 0;
+        for idx in 0..NVC {
+            if NVC == 1 || vcalloc_sel[idx] {
+                vcalloc_req_vc_sel |= vcalloc_reqs_sel[idx];
+                if VC_TRAV[idx] {
+                    vcalloc_req_flow  |= flow[idx];
+                    vcalloc_req_in_vc |= idx;
+                }
+            }
+        }
+        vcalloc_fire = vcalloc_req_valid && vcalloc_req_ready;
+
+        mask_n = mask;
+        if router_req_fire {
+            mask_n = (1 << router_req_src_virt_id) - 1;
+        } else if |vcalloc_vals {
+            mask_n = 0;
+            for w in 0..NVC {
+                if NVC == 1 || vcalloc_sel[w] {
+                    mask_n |= (1 << (w + 1)) - 1;
+                }
+            }
+        }
+
+        for idx in 0..NVC {
+            if VC_TRAV[idx] {
+                credit_ok         = |(vc_sel[idx] & out_credit_available);
+                sa_in_valid[idx]  = g[idx] == G_A && credit_ok && deq_valid[idx];
+                sa_in_vc_sel[idx] = vc_sel[idx];
+                sa_in_tail[idx]   = deq_tail[idx];
+                deq_ready[idx]    = sa_in_ready[idx];
+            } else {
+                credit_ok         = 0;
+                sa_in_valid[idx]  = 0;
+                sa_in_vc_sel[idx] = 0;
+                sa_in_tail[idx]   = 0;
+                deq_ready[idx]    = 0;
+            }
+        }
+        for l in 0..DEST_SPEEDUP {
+            sa_out_ready[l]      = salloc_req_ready[l];
+            salloc_req_valid[l]  = sa_out_valid[l];
+            salloc_req_vc_sel[l] = sa_out_vc_sel[l];
+            salloc_req_tail[l]   = sa_out_tail[l];
+            if blocked {
+                sa_out_ready[l]     = 0;
+                salloc_req_valid[l] = 0;
+            }
+            sa_out_fire[l] = sa_out_valid[l] && sa_out_ready[l];
+        }
+
+        in_credit_return = 0;
+        in_vc_free       = 0;
+        for l in 0..DEST_SPEEDUP {
+            sel_tail = 0;
+            for i in 0..NVC {
+                if NVC == 1 || sa_chosen_oh[l][i] {
+                    sel_tail |= deq_tail[i];
+                }
+            }
+            if sa_out_fire[l] {
+                in_credit_return |= sa_chosen_oh[l];
+                if sel_tail {
+                    in_vc_free |= sa_chosen_oh[l];
+                }
+            }
+        }
+
+        for l in 0..DEST_SPEEDUP {
+            sn_valid[l]   = sa_out_fire[l];
+            lane_vc_sel   = 0;
+            sn_head[l]    = 0;
+            sn_tail[l]    = 0;
+            sn_payload[l] = 0;
+            sn_flow[l]    = 0;
+            for i in 0..NVC {
+                if NVC == 1 || sa_chosen_oh[l][i] {
+                    lane_vc_sel   |= vc_sel[i];
+                    sn_head[l]    |= deq_head[i];
+                    sn_tail[l]    |= deq_tail[i];
+                    sn_payload[l] |= deq_payload[i];
+                    sn_flow[l]    |= flow[i];
+                }
+            }
+            chan_vid = 0;
+            for o in 0..N_ALL_OUT {
+                chan_oh[o] = 0;
+                for v in 0..OUT_NVC[o] {
+                    chan_oh[o] |= lane_vc_sel[out_off(o) + v];
+                }
+            }
+            for o in 0..N_ALL_OUT {
+                if N_ALL_OUT == 1 || chan_oh[o] {
+                    for v in 0..OUT_NVC[o] {
+                        if lane_vc_sel[out_off(o) + v] {
+                            chan_vid |= v;
+                        }
+                    }
+                }
+            }
+            sn_out_vid[l] = chan_vid;
+        }
+
+        for k in 0..NVC {
+            idle_mask[k] = g[k] == G_I;
+        }
+
+        for k in 0..NVC {
+            g_n[k]         = g[k];
+            vc_sel_n[k]    = vc_sel[k];
+            flow_n[k]      = flow[k];
+            fifo_deps_n[k] = fifo_deps[k];
+            if ANY_FIFO {
+                fifo_deps_n[k] = fifo_deps[k] & ~idle_mask;
+            }
+        }
+
+        for l in 0..SRC_SPEEDUP {
+            lane_id = in_flit_vc[l];
+            at_dest = in_flit_flow[l][EGID_W + NODE_W - 1:EGID_W] == NODE_ID;
+            for k in 0..NVC {
+                deps[k] = g[k] != G_I && flow[k] == in_flit_flow[l] && k != lane_id;
+            }
+            if in_flit_valid[l] && in_flit_head[l] {
+                for k in 0..NVC {
+                    if k == lane_id {
+                        g_n[k]      = if at_dest ? G_V : G_R;
+                        vc_sel_n[k] = 0;
+                        for o in 0..N_EGRESS {
+                            if o == in_flit_flow[l][EGID_W - 1:0] {
+                                vc_sel_n[k][out_off(N_OUT + o)] = 1;
+                            }
+                        }
+                        flow_n[k] = in_flit_flow[l];
+                        if ANY_FIFO {
+                            fifo_deps_n[k] = deps;
+                        }
+                    }
+                }
+            }
+        }
+
+        for idx in 0..NVC {
+            if VC_TRAV[idx] && ra_in_fire[idx] {
+                g_n[idx] = G_V;
+            }
+        }
+
+        if router_req_fire {
+            for k in 0..NVC {
+                if k == router_req_src_virt_id {
+                    g_n[k]      = G_V;
+                    vc_sel_n[k] = router_resp_vc_sel;
+                }
+            }
+        }
+
+        for idx in 0..NVC {
+            if VC_TRAV[idx] && vcalloc_vals[idx] && vcalloc_sel[idx] && vcalloc_req_ready {
+                g_n[idx] = G_A;
+            }
+        }
+
+        if vcalloc_fire {
+            for k in 0..NVC {
+                if vcalloc_sel[k] {
+                    vc_sel_n[k] = vcalloc_resp_vc_sel;
+                    g_n[k]      = G_A;
+                }
+            }
+        }
+
+        for idx in 0..NVC {
+            if VC_TRAV[idx] && sa_in_valid[idx] && sa_in_ready[idx] && deq_tail[idx] {
+                g_n[idx] = G_I;
+            }
+        }
+
+        for k in 0..NVC {
+            if VC_TRAV[k] {
+                vc_sel_n[k] = vc_sel_n[k] & VC_ALLOW[k];
+            } else {
+                g_n[k]      = G_I;
+                vc_sel_n[k] = 0;
+                flow_n[k]   = 0;
+            }
+        }
+    }
+
+    always_ff (i_clk, i_rst) {
+        if_reset {
+            for k in 0..NVC {
+                g[k] = G_I;
+            }
+            mask = 0;
+        } else {
+            for k in 0..NVC {
+                g[k] = g_n[k];
+            }
+            mask = mask_n;
+        }
+    }
+
+    always_ff (i_clk) {
+        for k in 0..NVC {
+            vc_sel[k]    = vc_sel_n[k];
+            flow[k]      = flow_n[k];
+            fifo_deps[k] = fifo_deps_n[k];
+        }
+    }
+
+    if COMBINE_SAST :g_sast {
+        always_comb {
+            for l in 0..DEST_SPEEDUP {
+                so_valid[l]   = sn_valid[l];
+                so_out_vid[l] = sn_out_vid[l];
+                so_head[l]    = sn_head[l];
+                so_tail[l]    = sn_tail[l];
+                so_payload[l] = sn_payload[l];
+                so_flow[l]    = sn_flow[l];
+            }
+        }
+    } else :g_reg {
+        always_ff (i_clk) {
+            for l in 0..DEST_SPEEDUP {
+                so_valid[l]   = sn_valid[l];
+                so_out_vid[l] = sn_out_vid[l];
+                so_head[l]    = sn_head[l];
+                so_tail[l]    = sn_tail[l];
+                so_payload[l] = sn_payload[l];
+                so_flow[l]    = sn_flow[l];
+            }
+        }
+    }
+
+    always_comb {
+        for l in 0..DEST_SPEEDUP {
+            out_valid[l]        = so_valid[l];
+            out_head[l]         = so_head[l];
+            out_tail[l]         = so_tail[l];
+            out_payload[l]      = so_payload[l];
+            out_flow[l]         = so_flow[l];
+            out_virt_channel[l] = so_out_vid[l];
+        }
+    }
+}

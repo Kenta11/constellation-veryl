@@ -1,0 +1,129 @@
+// BSD 3-Clause License
+//
+// Copyright (c) 2021-2022, The Regents of the University of California (Regents)
+// All Rights Reserved.
+//
+// Redistribution and use in source and binary forms, with or without
+// modification, are permitted provided that the following conditions are met:
+//
+// 1. Redistributions of source code must retain the above copyright notice, this
+//    list of conditions and the following disclaimer.
+//
+// 2. Redistributions in binary form must reproduce the above copyright notice,
+//    this list of conditions and the following disclaimer in the documentation
+//    and/or other materials provided with the distribution.
+//
+// 3. Neither the name of the copyright holder nor the names of its
+//    contributors may be used to endorse or promote products derived from
+//    this software without specific prior written permission.
+//
+// THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+// AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+// IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+// DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE
+// FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+// DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+// SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
+// CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
+// OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+// OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+//
+module RouterControlUnit #(
+    param N_ALL_IN       : u32              = 1                     ,
+    param IN_DEST_SPEEDUP: bit<N_ALL_IN, 8> = {8'd1 repeat N_ALL_IN},
+    param IN_LANES       : u32              = 1                     ,
+) (
+    i_clk      : input  clock               ,
+    i_rst      : input  reset               ,
+    ctrl_enable: input  logic               ,
+    ctrl_write : input  logic               ,
+    ctrl_addr  : input  logic<8>            ,
+    ctrl_wdata : input  logic<32>           ,
+    ctrl_rdata : output logic<32>           ,
+    in_block   : output logic     [N_ALL_IN],
+    in_fire    : input  logic     [IN_LANES],
+) {
+    const CTRL_EPOCH_CYCLES         : u32 = 0;
+    const CTRL_IN_RATELIMITER_OFFSET: u32 = 16;
+    const CTRL_IN_RATE_OFFSET       : u32 = 32;
+    const CTRL_IN_FIRES_OFFSET      : u32 = 48;
+
+    function lane_off (
+        i: input u32,
+    ) -> u32 {
+        var s: u32;
+        s = 0;
+        for k in 0..N_ALL_IN {
+            if k <: i {
+                s += IN_DEST_SPEEDUP[k];
+            }
+        }
+        return s;
+    }
+
+    var epoch_cycles      : logic<32>           ;
+    var epoch_ctr         : logic<32>           ;
+    var next_epoch_ctr    : logic<32>           ;
+    var reset_epoch       : logic               ;
+    var enable_ratelimiter: logic     [N_ALL_IN];
+    var rate              : logic<32> [N_ALL_IN];
+    var last_fire_ctr     : logic<32> [N_ALL_IN];
+    var fire_ctr          : logic<32> [N_ALL_IN];
+    var next_fire_ctr     : logic<32> [N_ALL_IN];
+
+    always_comb {
+        next_epoch_ctr = epoch_ctr + 1;
+        reset_epoch    = next_epoch_ctr == epoch_cycles;
+        ctrl_rdata     = 0;
+        if ctrl_enable && ctrl_addr == CTRL_EPOCH_CYCLES {
+            ctrl_rdata = epoch_cycles;
+        }
+        for i in 0..N_ALL_IN {
+            next_fire_ctr[i] = fire_ctr[i];
+            for n in 0..IN_DEST_SPEEDUP[i] {
+                next_fire_ctr[i] = next_fire_ctr[i] + in_fire[lane_off(i) + n];
+            }
+            if ctrl_enable && ctrl_addr == CTRL_IN_RATELIMITER_OFFSET + i {
+                ctrl_rdata = enable_ratelimiter[i];
+            }
+            if ctrl_enable && ctrl_addr == CTRL_IN_RATE_OFFSET + i {
+                ctrl_rdata = rate[i];
+            }
+            if ctrl_enable && ctrl_addr == CTRL_IN_FIRES_OFFSET + i {
+                ctrl_rdata = last_fire_ctr[i];
+            }
+            in_block[i] = epoch_cycles != 0 && rate[i] <: epoch_cycles && fire_ctr[i] >= rate[i]
+                && enable_ratelimiter[i];
+        }
+    }
+
+    always_ff (i_clk, i_rst) {
+        if_reset {
+            epoch_cycles = 0;
+            epoch_ctr    = 0;
+            for i in 0..N_ALL_IN {
+                enable_ratelimiter[i] = 0;
+                rate[i]               = 0;
+                last_fire_ctr[i]      = 0;
+                fire_ctr[i]           = 0;
+            }
+        } else {
+            if ctrl_enable && ctrl_write && ctrl_addr == CTRL_EPOCH_CYCLES {
+                epoch_cycles = ctrl_wdata;
+            }
+            epoch_ctr = if reset_epoch ? 0 : next_epoch_ctr;
+            for i in 0..N_ALL_IN {
+                if ctrl_enable && ctrl_write && ctrl_addr == CTRL_IN_RATELIMITER_OFFSET + i {
+                    enable_ratelimiter[i] = ctrl_wdata[0];
+                }
+                if ctrl_enable && ctrl_write && ctrl_addr == CTRL_IN_RATE_OFFSET + i {
+                    rate[i] = ctrl_wdata;
+                }
+                fire_ctr[i] = if reset_epoch ? 0 : next_fire_ctr[i];
+                if reset_epoch {
+                    last_fire_ctr[i] = next_fire_ctr[i];
+                }
+            }
+        }
+    }
+}
